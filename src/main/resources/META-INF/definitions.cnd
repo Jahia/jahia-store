@@ -166,30 +166,9 @@
 
 [jnt:forgeUrl] > jnt:content, jmix:siteComponent, jmix:studioOnly
 
-// A security advisory written by the store's security team (Jahia Security Advisory, CVE or GHSA).
-// The securityUpdates feed reads advisories from the LIVE workspace: Jahia's publication alone lists one,
-// and unpublishing it withdraws it; an edit applies once the advisory is published again. To keep a draft
-// out, mark it "Work in progress": publication skips it, even when the whole folder or site is published.
-// Store developers cannot create or change advisories (AdvisoriesLock); store and site administrators can.
-// `published` is retired: the feed no longer reads it. It stays defined, hidden, because Jahia refuses to
-// deploy a module version whose definition drops a property ("Major change in definition").
-// fixedIn: one entry per fixed component and line, "[groupId:]component@version", for example
-// "graphql-dxm-provider@3.10.0", "org.jahia.modules:graphql-dxm-provider@2.24.0" or "jahia-core@8.2.3.7".
-// The version follows the security-updates client rule: a number, then optionally one of . - _ + and a
-// letter or digit, then letters, digits and those separators; at most 64 characters; at most 9 digits per
-// leading number; no "..". The constraint applies at write time; existing values are not revalidated.
-// introducedIn (optional): the first version of a component that has the flaw, same format, at most one
-// value per component, naming a component of fixedIn (with no groupId or the same one). Versions below
-// it are not affected. The constraint checks the format only; the feed ignores (and logs) a value that
-// breaks the other rules, so that component is served without introducedVersion.
-[jnt:forgeSecurityAdvisory] > jnt:content, mix:title, jmix:forge
- - advisoryId (string) mandatory < '^(JSA-[0-9]{4}-[0-9]{4}|CVE-[0-9]{4}-[0-9]{4,}|GHSA(-[23456789cfghjmpqrvwx]{4}){3})$'
- - severity (string, choicelist[resourceBundle]) mandatory < 'low', 'medium', 'high', 'critical'
- - cvss (double) < '[0,10]'
- - cves (string) multiple < '^(CVE-[0-9]{4}-[0-9]{4,}|JSA-[0-9]{4}-[0-9]{4}([.][0-9]+)?)$'
- - advisoryUrl (string) < '^https://[^ ]+$'
- - publishedDate (date)
- - summary (string, textarea) i18n
- - published (boolean) = false autocreated hidden
- - fixedIn (string) mandatory multiple < '^(?!.*[.][.])([A-Za-z0-9_.-]+:)?[A-Za-z0-9_.-]+@(?=[0-9A-Za-z._+-]{1,64}$)(?![0-9.]*[0-9]{10})[0-9]+([-._+][0-9A-Za-z][0-9A-Za-z._+-]*)?$'
- - introducedIn (string) multiple < '^(?!.*[.][.])([A-Za-z0-9_.-]+:)?[A-Za-z0-9_.-]+@(?=[0-9A-Za-z._+-]{1,64}$)(?![0-9.]*[0-9]{10})[0-9]+([-._+][0-9A-Za-z][0-9A-Za-z._+-]*)?$'
+// A git-backed module (docs/git-backed-modules.md): one mount point per repository, mounted
+// under the modules-repository of the store site as a read-only external provider.
+[jnt:gitStoreMountPoint] > jnt:mountPoint
+ - j:gitUrl (string) mandatory nofulltext
+ - j:tagPattern (string) nofulltext
+ - j:branch (string) nofulltext

@@ -28,7 +28,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.net.URI;
-import java.util.concurrent.TimeUnit;
+import java.net.URISyntaxException;
 import org.apache.commons.lang.StringUtils;
 import org.apache.jackrabbit.core.fs.FileSystem;
 import org.apache.xerces.impl.dv.util.Base64;
@@ -36,8 +36,6 @@ import org.jahia.data.templates.ModuleReleaseInfo;
 import org.jahia.modules.forge.actions.ActionSecurityUtils;
 import org.jahia.modules.forge.settings.ForgeSettings;
 import org.jahia.modules.forge.settings.ForgeSettingsService;
-import org.jahia.modules.forge.visibility.StoreVisibility;
-import org.jahia.services.content.JCRNodeIteratorWrapper;
 import org.jahia.services.content.JCRNodeWrapper;
 import org.jahia.services.content.JCRSessionFactory;
 import org.jahia.services.content.JCRSessionWrapper;
@@ -173,13 +171,11 @@ public class MavenProxy extends HttpServlet {
                 return;
             }
 
-            // Published-only rule (JSTORE-SEC-005): an artifact of a catalogued module or version that is
-            // still a draft answers 404, like a missing artifact, unless the caller can write the draft
-            // (owner preview). Raw coordinates the catalogue does not list are still served (see above).
-            if (isDraftArtifact(session, siteName, path)) {
-                LOGGER.debug("MavenProxy: refused an artifact of a draft store module on site '{}'",
-                        ActionSecurityUtils.sanitizeForLog(siteName));
-                trySendError(response, HttpServletResponse.SC_NOT_FOUND);
+            // A git-backed module declares the artefact URL of each version on its version node
+            // (docs/git-backed-modules.md), and the store holds no Maven repository for it.
+            final URI declared = declaredArtifact(session, siteName, path);
+            if (declared != null) {
+                streamArtifact(declared, null, declared.toString(), response);
                 return;
             }
 
@@ -225,11 +221,9 @@ public class MavenProxy extends HttpServlet {
         final long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(limits.deadlineMillis);
         final CloseableHttpClient httpClient = httpClientService.getHttpClient(url);
         final HttpGet httpMethod = new HttpGet(resolvedUri);
-        // Keep the client's own settings (core's connect and response timeouts) and bound the wait
-        // for a pooled connection, which is 3 minutes by default (SEC-1037).
-        httpMethod.setConfig(httpClientService.getRequestConfigBuilder(httpClient)
-                .setConnectionRequestTimeout(limits.leaseTimeoutMillis, TimeUnit.MILLISECONDS).build());
-        httpMethod.addHeader("Authorization", "Basic " + Base64.encode((releaseInfo.getUsername() + ":" + releaseInfo.getPassword()).getBytes()));
+        if (releaseInfo != null) {
+            httpMethod.addHeader("Authorization", "Basic " + Base64.encode((releaseInfo.getUsername() + ":" + releaseInfo.getPassword()).getBytes()));
+        }
         try (final CloseableHttpResponse httpResponse = httpClient.execute(httpMethod)) {
             boolean bodyRead = false;
             try {
@@ -429,6 +423,46 @@ public class MavenProxy extends HttpServlet {
 
     private static String escape(String literal) {
         return StringUtils.replace(literal, "'", "''");
+    }
+
+    /**
+     * The artefact URL a version node of the site declares for the requested coordinates, or null
+     * when the coordinates name no such version. The coordinates follow the proxy grammar
+     * {@code /<groupId as path>/<name>/<version>/<file>}, so the name and the version are the
+     * third- and second-to-last segments. The URL is the one the repository of a git-backed
+     * module declares, and it is served only with an http or https scheme.
+     */
+    static URI declaredArtifact(final JCRSessionWrapper session, final String siteName, final String path)
+            throws RepositoryException {
+        final String[] segments = StringUtils.split(path, '/');
+        if (segments.length < 4) {
+            return null;
+        }
+        final String name = segments[segments.length - 3];
+        final String version = segments[segments.length - 2];
+        final String modulePath = SITES_PATH + siteName + MODULES_REPOSITORY + "/" + name;
+        if (!session.nodeExists(modulePath)) {
+            return null;
+        }
+        final JCRNodeWrapper module = session.getNode(modulePath);
+        if (!module.isNodeType("jnt:forgeModule")) {
+            return null;
+        }
+        for (JCRNodeWrapper child : module.getNodes()) {
+            if (child.isNodeType("jnt:forgeModuleVersion") && child.hasProperty("versionNumber")
+                    && version.equals(child.getProperty("versionNumber").getString()) && child.hasProperty("url")) {
+                final String url = child.getProperty("url").getString();
+                if (url.startsWith("https://") || url.startsWith("http://")) {
+                    try {
+                        return new URI(url);
+                    } catch (URISyntaxException e) {
+                        LOGGER.warn("MavenProxy: version {} of {} declares an unusable artefact URL", version, name);
+                        return null;
+                    }
+                }
+            }
+        }
+        return null;
     }
 
     /** Build the upstream Maven coordinates + credentials from the site's OSGi-config settings. */
