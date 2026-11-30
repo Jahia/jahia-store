@@ -184,7 +184,7 @@ describe('Storefront read views (JS module)', () => {
                 .should('deep.equal', ['community', 'community-reviewed', 'labs', 'supported', 'legacy']);
             cy.get('#status-community-reviewed')
                 .should('contain.text', 'Community (reviewed)')
-                .and('contain.text', 'Jahia reviewed the module');
+                .and('contain.text', 'scanned for security vulnerabilities');
         });
     });
 
@@ -366,17 +366,17 @@ describe('Storefront read views (JS module)', () => {
         cy.visit(detailRender);
         cy.get('[data-detail] > header [data-status]', {timeout: 20000})
             .should('contain.text', 'Supported')
-            .and('have.attr', 'data-tooltip', 'Passes every Jahia quality check, and Jahia recommends it for production.');
+            .and('have.attr', 'data-tooltip', 'Officially supported by Jahia. The support team helps you with any issue.');
         cy.get('[data-detail] > header [data-status]')
             .should('have.attr', 'href')
             .and('include', '/home/module-statuses.html#status-supported');
         // Assistive tech reads the same definition as the description of the badge.
         cy.get('[data-detail] > header [data-status]').should('have.attr', 'aria-describedby', 'detail-status-summary');
-        cy.get('#detail-status-summary').should('have.text', 'Passes every Jahia quality check, and Jahia recommends it for production.');
+        cy.get('#detail-status-summary').should('have.text', 'Officially supported by Jahia. The support team helps you with any issue.');
         // The tooltip is the ::after of the badge, hidden until a hover or a keyboard focus.
         cy.get('[data-detail] > header [data-status]').then($badge => {
             const after = ($badge[0].ownerDocument.defaultView as Window).getComputedStyle($badge[0], '::after');
-            expect(after.content).to.contain('Jahia recommends it for production');
+            expect(after.content).to.contain('Officially supported by Jahia');
             expect(after.visibility).to.equal('hidden');
         });
     });
