@@ -162,7 +162,30 @@ describe('Storefront read views (JS module)', () => {
         // The left-rail Status facet is sorted alphabetically to ease scanning.
         cy.get('[data-forge-filter] input[name="status"]', {timeout: 20000})
             .then($els => $els.toArray().map(el => el.value))
-            .should('deep.equal', ['community', 'labs', 'legacy', 'supported']);
+            .should('deep.equal', ['community', 'community-reviewed', 'labs', 'legacy', 'supported']);
+        // A facet shows the label of its status, not the stored key.
+        cy.get('[data-forge-filter] input[name="status"][value="community-reviewed"]')
+            .parent()
+            .should('contain.text', 'Community (reviewed)');
+    });
+
+    it('links the Status filter to the page that defines each status', () => {
+        cy.visit(homeRender);
+        // The seed of the template set holds a page on the "statuses" template, and the filter links to it.
+        cy.get('[data-forge-filter] [data-status-guide-link]', {timeout: 20000})
+            .should('contain.text', 'What the statuses mean')
+            .and('have.attr', 'href')
+            .and('include', '/home/module-statuses.html');
+        cy.get('[data-forge-filter] [data-status-guide-link]').click();
+        cy.get('[data-status-guide]', {timeout: 20000}).within(() => {
+            cy.contains('h1', 'Module statuses').should('be.visible');
+            cy.get('[data-status-definition]')
+                .then($items => $items.toArray().map(el => el.getAttribute('data-status-definition')))
+                .should('deep.equal', ['community', 'community-reviewed', 'labs', 'supported', 'legacy']);
+            cy.get('#status-community-reviewed')
+                .should('contain.text', 'Community (reviewed)')
+                .and('contain.text', 'scanned for security vulnerabilities');
+        });
     });
 
     it('shows a loading indicator while applying a filter', () => {
@@ -332,10 +355,29 @@ describe('Storefront read views (JS module)', () => {
         // Module metadata lives in the always-visible Information rail (no longer behind a tab).
         cy.get('[data-detail-info]').within(() => {
             cy.contains('dt', 'Module ID').next('dd').should('contain.text', 'analytics');
-            cy.contains('dt', /status/i).next('dd').should('contain.text', 'supported');
+            cy.contains('dt', /status/i).next('dd').should('contain.text', 'Supported');
             // "Released" is the newest PUBLISHED version's upload date — NOT the module node's
             // jcr:lastModified, which the seeding writes above moved to "now".
             cy.contains('dt', /released/i).next('dd').should('have.text', releasedDay);
+        });
+    });
+
+    it('defines the status on its badge, and links the badge to the status page', () => {
+        cy.visit(detailRender);
+        cy.get('[data-detail] > header [data-status]', {timeout: 20000})
+            .should('contain.text', 'Supported')
+            .and('have.attr', 'data-tooltip', 'Officially supported by Jahia. The support team helps you with any issue.');
+        cy.get('[data-detail] > header [data-status]')
+            .should('have.attr', 'href')
+            .and('include', '/home/module-statuses.html#status-supported');
+        // Assistive tech reads the same definition as the description of the badge.
+        cy.get('[data-detail] > header [data-status]').should('have.attr', 'aria-describedby', 'detail-status-summary');
+        cy.get('#detail-status-summary').should('have.text', 'Officially supported by Jahia. The support team helps you with any issue.');
+        // The tooltip is the ::after of the badge, hidden until a hover or a keyboard focus.
+        cy.get('[data-detail] > header [data-status]').then($badge => {
+            const after = ($badge[0].ownerDocument.defaultView as Window).getComputedStyle($badge[0], '::after');
+            expect(after.content).to.contain('Officially supported by Jahia');
+            expect(after.visibility).to.equal('hidden');
         });
     });
 

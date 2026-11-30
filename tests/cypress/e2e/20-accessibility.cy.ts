@@ -147,6 +147,12 @@ describe('Accessibility — WCAG 2.2 AAA gate (JS module)', () => {
         audit();
     });
 
+    it('"Module statuses" page has no WCAG 2.2 AAA violations', () => {
+        cy.visit(render('/home/module-statuses'));
+        cy.get('[data-status-definition]', {timeout: 20000}).should('have.length.greaterThan', 0);
+        audit();
+    });
+
     it('the in-site editor (open) has no WCAG 2.2 AAA violations', () => {
         cy.visit(detailRender);
         cy.get('[data-editor-ready]', {timeout: 20000});
