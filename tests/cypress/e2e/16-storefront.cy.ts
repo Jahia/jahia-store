@@ -169,6 +169,25 @@ describe('Storefront read views (JS module)', () => {
             .should('contain.text', 'Community (reviewed)');
     });
 
+    it('links the Status filter to the page that defines each status', () => {
+        cy.visit(homeRender);
+        // The seed of the template set holds a page on the "statuses" template, and the filter links to it.
+        cy.get('[data-forge-filter] [data-status-guide-link]', {timeout: 20000})
+            .should('contain.text', 'What the statuses mean')
+            .and('have.attr', 'href')
+            .and('include', '/home/module-statuses.html');
+        cy.get('[data-forge-filter] [data-status-guide-link]').click();
+        cy.get('[data-status-guide]', {timeout: 20000}).within(() => {
+            cy.contains('h1', 'Module statuses').should('be.visible');
+            cy.get('[data-status-definition]')
+                .then($items => $items.toArray().map(el => el.getAttribute('data-status-definition')))
+                .should('deep.equal', ['community', 'community-reviewed', 'labs', 'supported', 'legacy']);
+            cy.get('#status-community-reviewed')
+                .should('contain.text', 'Community (reviewed)')
+                .and('contain.text', 'Jahia reviewed the module');
+        });
+    });
+
     it('shows a loading indicator while applying a filter', () => {
         cy.visit(homeRender);
         // The bar is global header chrome, hidden until a filter/search/pagination navigation starts.
@@ -340,6 +359,25 @@ describe('Storefront read views (JS module)', () => {
             // "Released" is the newest PUBLISHED version's upload date — NOT the module node's
             // jcr:lastModified, which the seeding writes above moved to "now".
             cy.contains('dt', /released/i).next('dd').should('have.text', releasedDay);
+        });
+    });
+
+    it('defines the status on its badge, and links the badge to the status page', () => {
+        cy.visit(detailRender);
+        cy.get('[data-detail] > header [data-status]', {timeout: 20000})
+            .should('contain.text', 'Supported')
+            .and('have.attr', 'data-tooltip', 'Passes every Jahia quality check, and Jahia recommends it for production.');
+        cy.get('[data-detail] > header [data-status]')
+            .should('have.attr', 'href')
+            .and('include', '/home/module-statuses.html#status-supported');
+        // Assistive tech reads the same definition as the description of the badge.
+        cy.get('[data-detail] > header [data-status]').should('have.attr', 'aria-describedby', 'detail-status-summary');
+        cy.get('#detail-status-summary').should('have.text', 'Passes every Jahia quality check, and Jahia recommends it for production.');
+        // The tooltip is the ::after of the badge, hidden until a hover or a keyboard focus.
+        cy.get('[data-detail] > header [data-status]').then($badge => {
+            const after = ($badge[0].ownerDocument.defaultView as Window).getComputedStyle($badge[0], '::after');
+            expect(after.content).to.contain('Jahia recommends it for production');
+            expect(after.visibility).to.equal('hidden');
         });
     });
 
