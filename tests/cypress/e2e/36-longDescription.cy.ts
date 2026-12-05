@@ -35,7 +35,8 @@ describe('A module page with a very long description', () => {
     const paragraph = (n: number) => `<p>${paragraphLabel(n)}: ${PARAGRAPH_TEXT}</p>`;
     const PARAGRAPH_COUNT = Math.ceil(STORED_MIN_LENGTH / paragraph(1).length) + 1;
     const longDescription = Array.from({length: PARAGRAPH_COUNT}, (_, i) => paragraph(i + 1)).join('');
-    const WHOLE_PARAGRAPH = new RegExp(`^Paragraph \\d{5}: ${PARAGRAPH_TEXT.replace(/\./g, '\\.')}$`);
+    const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const WHOLE_PARAGRAPH = new RegExp(`^Paragraph \\d{5}: ${escapeRegExp(PARAGRAPH_TEXT)}$`);
 
     const islandBundle = '/modules/jahia-store-template/dist/client/components/forge/ModuleEditor.client.tsx.js';
 
