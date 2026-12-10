@@ -99,19 +99,36 @@ describe('Module status categories', () => {
             });
     });
 
-    // French titles keep the English names. German has no title, so it shows the English one.
-    ['en', 'fr', 'de'].forEach(language => {
-        it(`offers the status subcategories in the jContent status field, labeled by their titles in ${language}`, () => {
-            cy.apollo({query: getStatusFieldChoices, variables: {parentPath: '/sites/systemsite', language}})
-                .its('data.forms.createForm.sections')
-                .should(sections => {
-                    const fields: Field[] = sections.flatMap(s => s.fieldSets).flatMap(fs => fs.fields);
-                    const status = fields.find(f => f.name === 'status' || f.name.endsWith('_status'));
-                    expect(status, 'the status field').to.not.be.undefined;
-                    expect(status.valueConstraints.map(c => c.value.string)).to.deep.equal(statuses);
-                    expect(status.valueConstraints.map(c => c.displayValue)).to.deep.equal(
-                        ['Community', 'Community (reviewed)', 'Labs', 'Supported', 'Legacy']);
-                });
+    describe('in the jContent status field', () => {
+        const setPropertyInWorkspace: DocumentNode = require('graphql-tag/loader!../fixtures/graphql/mutation/setPropertyInWorkspace.graphql');
+        const setFrenchReviewedTitle = (value: string) =>
+            cy.apollo({
+                mutation: setPropertyInWorkspace,
+                variables: {workspace: 'EDIT', pathOrId: '/sites/systemsite/categories/module-statuses/community-reviewed', name: 'jcr:title', value, language: 'fr'}
+            });
+        const english = ['Community', 'Community (reviewed)', 'Labs', 'Supported', 'Legacy'];
+        // The patch seeds the English titles in French too, so one French title differs here. German has no title.
+        const labels: Record<string, string[]> = {
+            en: english,
+            fr: ['Community', 'Communauté (revue)', 'Labs', 'Supported', 'Legacy'],
+            de: english
+        };
+
+        before(() => setFrenchReviewedTitle('Communauté (revue)'));
+        after(() => setFrenchReviewedTitle('Community (reviewed)'));
+
+        Object.keys(labels).forEach(language => {
+            it(`offers the status subcategories, labeled by their titles in ${language}`, () => {
+                cy.apollo({query: getStatusFieldChoices, variables: {parentPath: '/sites/systemsite', language}})
+                    .its('data.forms.createForm.sections')
+                    .should(sections => {
+                        const fields: Field[] = sections.flatMap(s => s.fieldSets).flatMap(fs => fs.fields);
+                        const status = fields.find(f => f.name === 'status' || f.name.endsWith('_status'));
+                        expect(status, 'the status field').to.not.be.undefined;
+                        expect(status.valueConstraints.map(c => c.value.string)).to.deep.equal(statuses);
+                        expect(status.valueConstraints.map(c => c.displayValue)).to.deep.equal(labels[language]);
+                    });
+            });
         });
     });
 

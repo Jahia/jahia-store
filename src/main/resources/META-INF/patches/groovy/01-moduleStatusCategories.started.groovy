@@ -130,5 +130,9 @@ try {
 } catch (Exception e) {
     log.error('{}, but cannot publish them: publish {} in jContent', done, rootPath, e)
 } finally {
+    // A thread with no request has no filter that closes the sessions of the publication.
+    if (previousUser == null && sessionFactory.getCurrentUser() != null) {
+        sessionFactory.closeAllSessions()
+    }
     sessionFactory.setCurrentUser(previousUser)
 }
