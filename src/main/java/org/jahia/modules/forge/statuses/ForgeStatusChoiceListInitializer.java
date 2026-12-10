@@ -13,12 +13,13 @@ import org.osgi.service.component.annotations.Component;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import javax.jcr.Node;
 import javax.jcr.RepositoryException;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Offers the module statuses in the {@code status} field of {@code jmix:forgeElement}: one choice per subcategory
@@ -34,7 +35,7 @@ public class ForgeStatusChoiceListInitializer implements ModuleChoiceListInitial
     /** The initializer name that the CND gives: {@code choicelist[forgeStatuses]}. */
     static final String KEY = "forgeStatuses";
     /** The category whose subcategories are the module statuses. */
-    static final String ROOT_PATH = JahiaSitesService.SITES_JCR_PATH + FileSystem.SEPARATOR
+    public static final String ROOT_PATH = JahiaSitesService.SITES_JCR_PATH + FileSystem.SEPARATOR
             + JahiaSitesService.SYSTEM_SITE_KEY + FileSystem.SEPARATOR + "categories" + FileSystem.SEPARATOR
             + "module-statuses";
 
@@ -42,6 +43,7 @@ public class ForgeStatusChoiceListInitializer implements ModuleChoiceListInitial
     private static final Logger LOGGER = LoggerFactory.getLogger(ForgeStatusChoiceListInitializer.class);
 
     private final JCRTemplate jcrTemplate;
+    private final AtomicBoolean missingLogged = new AtomicBoolean();
     private String key = KEY;
 
     public ForgeStatusChoiceListInitializer() {
@@ -66,12 +68,20 @@ public class ForgeStatusChoiceListInitializer implements ModuleChoiceListInitial
     public List<ChoiceListValue> getChoiceListValues(ExtendedPropertyDefinition epd, String param,
                                                      List<ChoiceListValue> values, Locale locale,
                                                      Map<String, Object> context) {
+        // A runtime failure must not break the whole jContent form, so it is caught with the repository one.
         try {
-            return template().doExecuteWithSystemSessionAsUser(null, Constants.EDIT_WORKSPACE, locale,
-                    ForgeStatusChoiceListInitializer::statuses);
+            List<ChoiceListValue> choices = template().doExecuteWithSystemSessionAsUser(null,
+                    Constants.EDIT_WORKSPACE, locale, ForgeStatusChoiceListInitializer::statuses);
+            if (choices.isEmpty() && missingLogged.compareAndSet(false, true)) {
+                LOGGER.warn("No module status under {}: the status field offers no choice. Create the status "
+                        + "categories in jContent, each with the mixin \"Module status\"", ROOT_PATH);
+            } else if (!choices.isEmpty()) {
+                missingLogged.set(false);
+            }
+            return choices;
         } catch (RepositoryException | RuntimeException e) {
-            LOGGER.warn("Cannot read the module statuses under {}: the status field offers no choice", ROOT_PATH, e);
-            return Collections.emptyList();
+            LOGGER.warn("Cannot read the module statuses under {}: the status field offers no new choice", ROOT_PATH, e);
+            return values;
         }
     }
 
@@ -87,10 +97,22 @@ public class ForgeStatusChoiceListInitializer implements ModuleChoiceListInitial
         }
         for (JCRNodeWrapper status : session.getNode(ROOT_PATH).getNodes()) {
             if (status.isNodeType(CATEGORY)) {
-                choices.add(new ChoiceListValue(status.getDisplayableName(), status.getName()));
+                choices.add(new ChoiceListValue(label(status), status.getName()));
             }
         }
         return choices;
+    }
+
+    /** The title in the session language, else the English title that the patch writes, else the name. */
+    private static String label(JCRNodeWrapper status) throws RepositoryException {
+        String title = status.getDisplayableName();
+        if (title.equals(status.getName()) && status.hasI18N(Locale.ENGLISH)) {
+            Node english = status.getI18N(Locale.ENGLISH);
+            if (english.hasProperty(Constants.JCR_TITLE)) {
+                return english.getProperty(Constants.JCR_TITLE).getString();
+            }
+        }
+        return title;
     }
 
     private JCRTemplate template() {

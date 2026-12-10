@@ -2,6 +2,7 @@
 query GetModuleStatuses($workspace: Workspace!, $language: String!) {
     jcr(workspace: $workspace) {
         nodeByPath(path: "/sites/systemsite/categories/module-statuses") {
+            displayName(language: $language)
             children(typesFilter: {types: ["jnt:category"]}) {
                 nodes {
                     name

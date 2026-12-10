@@ -381,6 +381,16 @@ describe('Storefront read views (JS module)', () => {
         });
     });
 
+    it('keeps a status that no category offers, such as prereleased', () => {
+        setNodeProperty(`${repo}/analytics`, 'status', 'prereleased', 'en');
+        cy.visit(detailRender);
+        cy.get('[data-detail] > header [data-status]', {timeout: 20000}).should('have.attr', 'data-status', 'prereleased');
+        cy.get('[data-detail-info]').within(() => {
+            cy.contains('dt', /status/i).next('dd').should('have.text', 'Prereleased');
+        });
+        setNodeProperty(`${repo}/analytics`, 'status', 'supported', 'en');
+    });
+
     it('keeps the release date fixed when the module and its version are edited', () => {
         // Touch both nodes; neither date may move.
         setNodeProperty(`${repo}/analytics/v100`, 'changeLog', '<ul><li>Edited changelog</li></ul>', 'en');

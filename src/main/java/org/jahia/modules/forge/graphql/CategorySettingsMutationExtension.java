@@ -187,7 +187,7 @@ public final class CategorySettingsMutationExtension {
     /**
      * Enforce that a category lives within the site's configured root-category
      * subtree — i.e. one this site administrator actually manages — never the root
-     * itself nor a node outside it. Without this a site admin could edit or delete
+     * itself nor a node outside it, and never a module status. Without this a site admin could edit or delete
      * another site's categories (or arbitrary nodes) by passing their own siteKey
      * plus a foreign UUID. The root is resolved in {@code category}'s own session so
      * the path comparison is within one workspace.
@@ -195,7 +195,7 @@ public final class CategorySettingsMutationExtension {
     private static void assertManagedBySite(JCRSessionWrapper session, String siteKey, JCRNodeWrapper category)
             throws RepositoryException {
         final JCRNodeWrapper root = resolveRoot(session, siteKey);
-        if (!category.getPath().startsWith(root.getPath() + "/")) {
+        if (!category.getPath().startsWith(root.getPath() + "/") || ForgeCategoryScope.isModuleStatus(category.getPath())) {
             throw new AccessDeniedException(
                     "Category " + category.getPath() + " is not within the site's root category");
         }

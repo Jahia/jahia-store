@@ -116,6 +116,26 @@ class CategorySettingsMutationExtensionTest {
     }
 
     @Test
+    @DisplayName("assertManagedBySite rejects a module status, even below the store's root category")
+    void assertManagedBySite_moduleStatus_rejected() throws Exception {
+        JCRSessionWrapper session = sessionWithRoot("root-uuid", "/sites/systemsite/categories");
+        JCRNodeWrapper status = mock(JCRNodeWrapper.class);
+        when(status.getPath()).thenReturn("/sites/systemsite/categories/module-statuses/supported");
+        ForgeSettingsService svc = serviceWithRoot("root-uuid");
+
+        try (MockedStatic<BundleUtils> b = org.mockito.Mockito.mockStatic(BundleUtils.class)) {
+            b.when(() -> BundleUtils.getOsgiService(eq(ForgeSettingsService.class), isNull()))
+                    .thenReturn(svc);
+
+            assertThatThrownBy(() ->
+                    declared("assertManagedBySite", JCRSessionWrapper.class, String.class, JCRNodeWrapper.class)
+                            .invoke(null, session, "store", status))
+                    .isInstanceOf(InvocationTargetException.class)
+                    .hasCauseInstanceOf(AccessDeniedException.class);
+        }
+    }
+
+    @Test
     @DisplayName("assertManagedBySite accepts a category inside the site's root-category subtree")
     void assertManagedBySite_ownCategory_accepted() throws Exception {
         JCRSessionWrapper session = sessionWithRoot("root-uuid", "/sites/systemsite/categories/store");

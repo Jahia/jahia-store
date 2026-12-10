@@ -83,22 +83,82 @@ describe('Module status categories', () => {
 
     it('translates the texts of each status in French', () => {
         cy.apollo({query: getModuleStatuses, variables: {workspace: 'LIVE', language: 'fr'}})
-            .its('data.jcr.nodeByPath.children.nodes')
-            .should((nodes: Status[]) => {
+            .its('data.jcr.nodeByPath')
+            .should((root: {displayName: string; children: {nodes: Status[]}}) => {
+                expect(root.displayName).to.equal('Statuts des modules');
+                const nodes = root.children.nodes;
+                expect(nodes.map(n => n.name)).to.deep.equal(statuses);
+                nodes.forEach(n => {
+                    expect(n.displayName, `the French title of ${n.name}`).to.not.equal(n.name);
+                    expect(n.summary?.value, `the French summary of ${n.name}`).to.not.be.empty;
+                    expect(n.definition?.value, `the French definition of ${n.name}`).to.not.be.empty;
+                });
                 const supported = nodes.find(n => n.name === 'supported');
                 expect(supported.summary.value).to.contain('Supporté officiellement par Jahia');
+                expect(supported.definition.value).to.contain("l'équipe support de Jahia vous aide");
             });
     });
 
-    it('offers the status subcategories in the jContent status field, labeled by their titles', () => {
-        cy.apollo({query: getStatusFieldChoices, variables: {parentPath: '/sites/systemsite', language: 'en'}})
-            .its('data.forms.createForm.sections')
-            .should(sections => {
-                const fields: Field[] = sections.flatMap(s => s.fieldSets).flatMap(fs => fs.fields);
-                const status = fields.find(f => f.name === 'status' || f.name.endsWith('_status'));
-                expect(status, 'the status field').to.not.be.undefined;
-                expect(status.valueConstraints.map(c => c.value.string)).to.deep.equal(statuses);
-                expect(status.valueConstraints.map(c => c.displayValue)).to.include('Community (reviewed)');
+    // French titles keep the English names. German has no title, so it shows the English one.
+    ['en', 'fr', 'de'].forEach(language => {
+        it(`offers the status subcategories in the jContent status field, labeled by their titles in ${language}`, () => {
+            cy.apollo({query: getStatusFieldChoices, variables: {parentPath: '/sites/systemsite', language}})
+                .its('data.forms.createForm.sections')
+                .should(sections => {
+                    const fields: Field[] = sections.flatMap(s => s.fieldSets).flatMap(fs => fs.fields);
+                    const status = fields.find(f => f.name === 'status' || f.name.endsWith('_status'));
+                    expect(status, 'the status field').to.not.be.undefined;
+                    expect(status.valueConstraints.map(c => c.value.string)).to.deep.equal(statuses);
+                    expect(status.valueConstraints.map(c => c.displayValue)).to.deep.equal(
+                        ['Community', 'Community (reviewed)', 'Labs', 'Supported', 'Legacy']);
+                });
+        });
+    });
+
+    describe('when the patch runs again', () => {
+        const setPropertyInWorkspace: DocumentNode = require('graphql-tag/loader!../fixtures/graphql/mutation/setPropertyInWorkspace.graphql');
+        const deleteNodeInWorkspace: DocumentNode = require('graphql-tag/loader!../fixtures/graphql/mutation/deleteNodeInWorkspace.graphql');
+        const root = '/sites/systemsite/categories/module-statuses';
+
+        const setCommunityTitle = (value: string) =>
+            cy.apollo({
+                mutation: setPropertyInWorkspace,
+                variables: {workspace: 'EDIT', pathOrId: `${root}/community`, name: 'jcr:title', value, language: 'en'}
             });
+        const titles = (workspace: string): Cypress.Chainable<Status[]> =>
+            cy.apollo({query: getModuleStatuses, variables: {workspace, language: 'en'}}).its('data.jcr.nodeByPath.children.nodes');
+
+        before(() => {
+            setCommunityTitle('Community (edited)');
+            ['EDIT', 'LIVE'].forEach(workspace =>
+                cy.apollo({mutation: deleteNodeInWorkspace, variables: {workspace, pathOrId: `${root}/legacy`}}));
+            cy.executeGroovy('groovy/runModuleStatusPatch.groovy', {}).then(result => {
+                expect(typeof result === 'string' ? result : JSON.stringify(result)).to.equal('RAN');
+            });
+        });
+
+        after(() => {
+            setCommunityTitle('Community');
+        });
+
+        // A category auto-publishes (jmix:autoPublish), so the edit is live too.
+        it('keeps the title that an administrator edited', () => {
+            ['EDIT', 'LIVE'].forEach(workspace => {
+                titles(workspace).should((nodes: Status[]) => {
+                    expect(nodes.find(n => n.name === 'community').displayName).to.equal('Community (edited)');
+                });
+            });
+        });
+
+        it('creates and publishes the status that an administrator deleted, in its place', () => {
+            ['EDIT', 'LIVE'].forEach(workspace => {
+                titles(workspace).should((nodes: Status[]) => {
+                    expect(nodes.map(n => n.name)).to.deep.equal(statuses);
+                    const legacy = nodes.find(n => n.name === 'legacy');
+                    expect(legacy.displayName).to.equal('Legacy');
+                    expect(legacy.definition.value).to.contain('Its source repository is archived');
+                });
+            });
+        });
     });
 });

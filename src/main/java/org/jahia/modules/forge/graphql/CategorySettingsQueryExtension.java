@@ -114,7 +114,7 @@ public final class CategorySettingsQueryExtension {
         final JCRNodeIteratorWrapper children = root.getNodes();
         while (children.hasNext()) {
             final JCRNodeWrapper child = (JCRNodeWrapper) children.nextNode();
-            if (!child.isNodeType(JNT_CATEGORY)) {
+            if (!child.isNodeType(JNT_CATEGORY) || ForgeCategoryScope.isModuleStatus(child.getPath())) {
                 continue;
             }
 

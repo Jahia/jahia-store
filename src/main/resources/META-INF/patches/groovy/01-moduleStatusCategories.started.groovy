@@ -1,3 +1,4 @@
+import org.apache.jackrabbit.core.fs.FileSystem
 import org.jahia.api.Constants
 import org.jahia.services.content.JCRCallback
 import org.jahia.services.content.JCRNodeWrapper
@@ -5,15 +6,17 @@ import org.jahia.services.content.JCRPublicationService
 import org.jahia.services.content.JCRSessionFactory
 import org.jahia.services.content.JCRSessionWrapper
 import org.jahia.services.content.JCRTemplate
+import org.jahia.services.sites.JahiaSitesService
 import org.jahia.services.usermanager.JahiaUserManagerService
 
 // Creates /sites/systemsite/categories/module-statuses and one subcategory per module status, with the titles,
 // summaries and definitions in English and French, and publishes them. ForgeStatusChoiceListInitializer offers
 // these subcategories, and the storefront reads them in the live workspace. An existing category keeps its texts,
-// so an edited status is never overwritten. Jahia runs this patch once per module, even after a failure, so a
-// failed publication logs the manual fix instead of throwing.
+// so an edited status is never overwritten, and only the categories created here are published. Jahia runs this
+// patch once per module, even after a failure, so each failure logs the manual fix.
 
-String categoriesPath = '/sites/systemsite/categories'
+String categoriesPath = JahiaSitesService.SITES_JCR_PATH + FileSystem.SEPARATOR + JahiaSitesService.SYSTEM_SITE_KEY +
+        FileSystem.SEPARATOR + 'categories'
 String rootName = 'module-statuses'
 Map rootTitle = [en: 'Module statuses', fr: 'Statuts des modules']
 List<Map> statuses = [
@@ -50,7 +53,7 @@ List<Map> statuses = [
 ]
 
 JCRTemplate jcrTemplate = JCRTemplate.getInstance()
-String rootPath = categoriesPath + '/' + rootName
+String rootPath = categoriesPath + FileSystem.SEPARATOR + rootName
 List<String> languages = ['en', 'fr']
 
 // Writes the texts of a category in each language, on its translation nodes, so one save holds them all.
@@ -65,51 +68,67 @@ def writeTexts = { JCRNodeWrapper node, Map texts ->
     }
 }
 
-// Creates the missing categories with their texts, in one save, and returns how many it created.
-int created = jcrTemplate.doExecuteWithSystemSessionAsUser(null, Constants.EDIT_WORKSPACE, null, { JCRSessionWrapper session ->
-    int count = 0
-    def categories = session.getNode(categoriesPath)
-    def root = categories.hasNode(rootName) ? categories.getNode(rootName) : null
-    if (root == null) {
-        root = categories.addNode(rootName, 'jnt:category')
-        writeTexts(root, [title: rootTitle])
-        count++
-    }
-    statuses.each { status ->
-        if (!root.hasNode(status.name)) {
-            def node = root.addNode(status.name, 'jnt:category')
-            node.addMixin('jmix:forgeStatusInfo')
-            writeTexts(node, status)
-            count++
+// Creates the missing categories with their texts, in one save, and returns the ids and the names it created.
+Map created
+try {
+    created = jcrTemplate.doExecuteWithSystemSessionAsUser(null, Constants.EDIT_WORKSPACE, null, { JCRSessionWrapper session ->
+        Map result = [ids: [], names: []]
+        def categories = session.getNode(categoriesPath)
+        def root = categories.hasNode(rootName) ? categories.getNode(rootName) : null
+        if (root == null) {
+            root = categories.addNode(rootName, 'jnt:category')
+            writeTexts(root, [title: rootTitle])
+            result.ids << root.identifier
         }
-    }
-    session.save()
-    return count
-} as JCRCallback<Integer>)
+        statuses.each { status ->
+            if (!root.hasNode(status.name)) {
+                def node = root.addNode(status.name, 'jnt:category')
+                node.addMixin('jmix:forgeStatusInfo')
+                writeTexts(node, status)
+                result.ids << node.identifier
+                result.names << status.name
+            }
+        }
+        session.save()
+        result.rootId = root.identifier
+        return result
+    } as JCRCallback<Map>)
+} catch (Exception e) {
+    log.error('Cannot create the module status categories under {}. Jahia does not run this patch again: create one '
+            + 'subcategory per status in jContent, each with the mixin "Module status", and publish them', rootPath, e)
+    throw e
+}
 
 boolean live = jcrTemplate.doExecuteWithSystemSessionAsUser(null, Constants.LIVE_WORKSPACE, null, { JCRSessionWrapper session ->
     session.nodeExists(rootPath)
 } as JCRCallback<Boolean>)
-if (created == 0 && live) {
+if (created.ids.isEmpty() && live) {
     log.info('The module status categories exist under {}: nothing to create', rootPath)
     return
 }
+String done = created.names ? "Created the module statuses ${created.names.join(', ')} under ${rootPath}" :
+        "Found the module statuses under ${rootPath} unpublished"
 
-// The storefront reads the categories in the live workspace. The publication reads the session of the current
-// user, and a patch can run on a thread with none, so it runs as root.
+// The storefront reads the categories in the live workspace. The saves of this patch stayed unpublished when its
+// publication failed, although a category is jmix:autoPublish, so the patch publishes: the whole tree the first
+// time, then only what it created. The publication reads the session of the current user, and a patch can run on a
+// thread with none, so it runs as root.
 JCRSessionFactory sessionFactory = JCRSessionFactory.getInstance()
 def previousUser = sessionFactory.getCurrentUser()
 try {
     sessionFactory.setCurrentUser(JahiaUserManagerService.getInstance().lookupRootUser().getJahiaUser())
-    String rootId = jcrTemplate.doExecuteWithSystemSessionAsUser(null, Constants.EDIT_WORKSPACE, null, { JCRSessionWrapper session ->
-        session.getNode(rootPath).identifier
-    } as JCRCallback<String>)
-    JCRPublicationService.getInstance().publishByMainId(rootId, Constants.EDIT_WORKSPACE, Constants.LIVE_WORKSPACE,
-            languages as Set, true, null)
-    log.info('Created {} module status categories under {}, and published them', created, rootPath)
+    def publication = JCRPublicationService.getInstance()
+    if (live) {
+        created.ids.each { String id ->
+            publication.publishByMainId(id, Constants.EDIT_WORKSPACE, Constants.LIVE_WORKSPACE, languages as Set, false, null)
+        }
+    } else {
+        publication.publishByMainId(created.rootId, Constants.EDIT_WORKSPACE, Constants.LIVE_WORKSPACE,
+                languages as Set, true, null)
+    }
+    log.info('{}, and published them', done)
 } catch (Exception e) {
-    log.error('Created {} module status categories under {}, but cannot publish them: publish {} in jContent', created,
-            rootPath, rootPath, e)
+    log.error('{}, but cannot publish them: publish {} in jContent', done, rootPath, e)
 } finally {
     sessionFactory.setCurrentUser(previousUser)
 }

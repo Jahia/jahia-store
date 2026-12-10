@@ -162,6 +162,34 @@ describe('Category settings admin (React + GraphQL)', () => {
         });
     });
 
+    it('keeps the module statuses out of the categories that a store manages', () => {
+        const uuidOf = (path: string): Cypress.Chainable<string> =>
+            cy.apollo({query: getNodeProperty, variables: {path, name: 'jcr:primaryType', language: null}})
+                .its('data.jcr.nodeByPath.uuid');
+        const refused = (r: unknown) => {
+            expect((r as {graphQLErrors?: unknown[]}).graphQLErrors, 'rejected with a GraphQL error').to.exist;
+        };
+
+        uuidOf(`${SHARED_CATEGORIES_PATH}/module-statuses`).then(statusesUuid => {
+            cy.apollo({mutation: setRootCategory, variables: {siteKey, rootCategoryUuid: statusesUuid}}).then(refused);
+        });
+
+        uuidOf(SHARED_CATEGORIES_PATH).then(sharedRootUuid => {
+            cy.apollo({mutation: setRootCategory, variables: {siteKey, rootCategoryUuid: sharedRootUuid}});
+        });
+        cy.apollo({query: getCategorySettings, variables: {siteKey}})
+            .its('data.forge.categorySettings.categories')
+            .should((categories: Array<{name: string}>) => {
+                expect(categories.map(c => c.name)).to.not.include('module-statuses');
+            });
+        uuidOf(`${SHARED_CATEGORIES_PATH}/module-statuses/labs`).then(labsUuid => {
+            cy.apollo({mutation: deleteForgeCategory, variables: {siteKey, uuid: labsUuid}}).then(refused);
+            uuidOf(`${SHARED_CATEGORIES_PATH}/module-statuses/labs`).should('equal', labsUuid);
+        });
+
+        cy.then(() => cy.apollo({mutation: setRootCategory, variables: {siteKey, rootCategoryUuid}}));
+    });
+
     it('serves the admin route', () => {
         cy.login();
         cy.request({
