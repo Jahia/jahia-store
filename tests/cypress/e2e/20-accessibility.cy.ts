@@ -80,7 +80,8 @@ describe('Accessibility — WCAG 2.2 AAA gate (JS module)', () => {
             variables: {parentPath: repo, name: 'analytics', title: 'Analytics Dashboard'}
         });
         setNodeProperty(`${repo}/analytics`, 'description', '<p>Real-time charts and KPI widgets.</p>', 'en');
-        setNodeProperty(`${repo}/analytics`, 'status', 'supported', 'en');
+        // The accent badge of a reviewed module is audited on the grid and on the module page.
+        setNodeProperty(`${repo}/analytics`, 'status', 'community-reviewed', 'en');
         setNodeProperty(`${repo}/analytics`, 'published', 'true', 'en');
         // GroupId drives the generated (mavenproxy) download URL, so the audit covers
         // the rendered download links too.
