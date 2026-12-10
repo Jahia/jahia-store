@@ -379,7 +379,44 @@ describe('Storefront read views (JS module)', () => {
         cy.get('[data-detail] > header [data-status]').then($badge => {
             const after = ($badge[0].ownerDocument.defaultView as Window).getComputedStyle($badge[0], '::after');
             expect(after.content).to.contain('Officially supported by Jahia');
-            expect(after.visibility).to.equal('hidden');
+            expect(after.display).to.equal('none');
+        });
+    });
+
+    it('hides the tooltip on Escape, until the badge loses focus', () => {
+        cy.visit(detailRender);
+        cy.get('[data-detail-tabs-ready]', {timeout: 20000});
+        cy.get('[data-detail] > header [data-status]').focus().trigger('keydown', {key: 'Escape'})
+            .should('have.attr', 'data-tooltip-dismissed');
+        cy.get('[data-detail] > header [data-status]').blur().should('not.have.attr', 'data-tooltip-dismissed');
+    });
+
+    it('keeps the module page within the width of a phone', () => {
+        cy.viewport(375, 812);
+        cy.visit(detailRender);
+        cy.get('[data-detail] > header [data-status]', {timeout: 20000});
+        cy.document().should(doc => {
+            expect(doc.documentElement.scrollWidth).to.be.at.most(doc.documentElement.clientWidth);
+        });
+    });
+
+    describe('when the site has no status guide page, as an upgraded store', () => {
+        const guide = `/sites/${siteKey}/home/module-statuses`;
+
+        after(() => {
+            setNodeProperty(guide, 'j:templateName', 'statuses', 'en');
+        });
+
+        it('makes the badge focusable with no link, and hides the link of the Status filter', () => {
+            setNodeProperty(guide, 'j:templateName', 'default', 'en');
+            cy.visit(detailRender);
+            cy.get('[data-detail] > header [data-status]', {timeout: 20000})
+                .should('match', 'span')
+                .and('have.attr', 'tabindex', '0')
+                .and('have.attr', 'data-tooltip', 'Officially supported by Jahia. The support team helps you with any issue.');
+            cy.visit(homeRender);
+            cy.get('[data-forge-filter] input[name="status"]', {timeout: 20000}).should('have.length.greaterThan', 0);
+            cy.get('[data-forge-filter] [data-status-guide-link]').should('not.exist');
         });
     });
 
@@ -407,6 +444,7 @@ describe('Storefront read views (JS module)', () => {
                 .and('contain.text', texts.definition);
             cy.visit(`/cms/render/live/en${repo}/analytics.html`);
             cy.get('[data-detail] > header [data-status]', {timeout: 20000}).should('have.attr', 'data-tooltip', texts.summary);
+            cy.get('[data-detail-info]').contains('dt', /status/i).next('dd').should('have.text', texts['jcr:title']);
         };
 
         after(() => {

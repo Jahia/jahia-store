@@ -29,6 +29,7 @@
 
 ### What to do
 
+- Deploy with `jahia-store-template` 5.2.0, which reads the status categories.
 - A store whose stored root category is a module status logs `The root category of site <site> is a
   module status` and reads as having no root category. Set its root category again.
 

@@ -132,6 +132,9 @@ describe('Module status categories', () => {
             setCommunityTitle('Community (edited)');
             ['EDIT', 'LIVE'].forEach(workspace =>
                 cy.apollo({mutation: deleteNodeInWorkspace, variables: {workspace, pathOrId: `${root}/legacy`}}));
+            // cy.apollo yields a failed delete, so check that the status is gone before the patch runs.
+            ['EDIT', 'LIVE'].forEach(workspace =>
+                titles(workspace).should((nodes: Status[]) => expect(nodes.map(n => n.name)).to.not.include('legacy')));
             cy.executeGroovy('groovy/runModuleStatusPatch.groovy', {}).then(result => {
                 expect(typeof result === 'string' ? result : JSON.stringify(result)).to.equal('RAN');
             });

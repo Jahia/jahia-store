@@ -13,6 +13,9 @@ import org.junit.jupiter.api.Test;
 import javax.jcr.Node;
 import javax.jcr.Property;
 import javax.jcr.RepositoryException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -52,8 +55,10 @@ class ForgeStatusChoiceListInitializerTest {
 
     @Test
     @DisplayName("registers under the name the CND gives, and reads the status category of the system site")
-    void keyAndRoot() {
-        assertThat(new ForgeStatusChoiceListInitializer().getKey()).isEqualTo("forgeStatuses");
+    void keyAndRoot() throws Exception {
+        final String cnd = new String(Files.readAllBytes(Paths.get("src/main/resources/META-INF/definitions.cnd")),
+                StandardCharsets.UTF_8);
+        assertThat(cnd).contains("choicelist[" + new ForgeStatusChoiceListInitializer().getKey() + "]");
         assertThat(ForgeStatusChoiceListInitializer.ROOT_PATH).isEqualTo(ROOT);
     }
 

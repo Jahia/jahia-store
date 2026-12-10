@@ -25,8 +25,8 @@
 
 [jmix:forge] > jmix:droppableContent, jmix:editorialContent mixin
 
-// status: the name of a subcategory of /sites/systemsite/categories/module-statuses, which
-// ForgeStatusChoiceListInitializer offers; the patch 01-moduleStatusCategories creates them.
+// status: jContent offers the names of the subcategories of /sites/systemsite/categories/module-statuses
+// (ForgeStatusChoiceListInitializer), but the repository accepts any string, such as a kept prereleased.
 [jmix:forgeElement] mixin
  - forcedRating (string) hidden
  - status (string, choicelist[forgeStatuses]) = 'community' indexed=no autocreated

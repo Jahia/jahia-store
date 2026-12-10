@@ -131,12 +131,19 @@ describe('Accessibility — WCAG 2.2 AAA gate (JS module)', () => {
         // Wait for the storefront grid to render, then a card, before auditing.
         cy.get('[data-forge-list]', {timeout: 20000});
         cy.contains('Analytics Dashboard').should('be.visible');
+        // The badge of a reviewed module takes the accent colours, which the audit then checks.
+        cy.get('[data-forge-card] [data-status="community-reviewed"]')
+            .should('have.css', 'background-color', 'rgb(232, 241, 252)')
+            .and('have.css', 'color', 'rgb(12, 63, 135)');
         audit();
     });
 
     it('module detail page has no WCAG 2.2 AAA violations', () => {
         cy.visit(detailRender);
         cy.contains('h1', 'Analytics Dashboard').should('be.visible');
+        cy.get('[data-detail] > header [data-status="community-reviewed"]')
+            .should('have.css', 'background-color', 'rgb(232, 241, 252)')
+            .and('have.css', 'color', 'rgb(12, 63, 135)');
         // Let the section tabs initialise (only the active panel is then visible).
         cy.get('[data-detail-tabs-ready]', {timeout: 20000});
         audit();
