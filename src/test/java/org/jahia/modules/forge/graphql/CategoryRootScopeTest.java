@@ -37,9 +37,9 @@ import static org.mockito.Mockito.when;
 
 /**
  * JSTORE-SEC-001 — a store's root category must be a category of the shared tree
- * {@code /sites/systemsite/categories} (that node itself or below), and not a module status. The category operations run in
- * an ACL-bypassing system session, so the rule is checked when the root is stored
- * ({@code setRootCategory}, S1) and again on every use of the stored value: the read
+ * {@code /sites/systemsite/categories} (that node itself or below), and not a module status. The
+ * category operations run in an ACL-bypassing system session, so the rule is checked when the root is
+ * stored ({@code setRootCategory}, S1) and again on every use of the stored value: the read
  * ({@code categorySettings}, S2), the add ({@code addCategory}, S3), the title update and the delete
  * ({@code assertManagedBySite}, S5). A stored root outside the tree reads as "no root" and every write
  * under it is refused.

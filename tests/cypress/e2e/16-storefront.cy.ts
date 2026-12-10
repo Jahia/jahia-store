@@ -154,6 +154,9 @@ describe('Storefront read views (JS module)', () => {
             .check();
         cy.contains('[data-forge-card]', 'Analytics Dashboard').should('be.visible');
         cy.contains('[data-forge-card]', 'SEO Toolkit').should('not.exist');
+        // The reloaded filter keeps the checked status, and only that one.
+        cy.get('[data-forge-filter] input[name="status"][value="supported"]').should('be.checked');
+        cy.get('[data-forge-filter] input[name="status"]:checked').should('have.length', 1);
         setNodeProperty(`${repo}/analytics`, 'status', 'supported', 'en');
     });
 
