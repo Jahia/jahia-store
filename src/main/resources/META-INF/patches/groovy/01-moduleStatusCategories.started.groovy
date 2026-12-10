@@ -1,12 +1,17 @@
 import org.jahia.api.Constants
 import org.jahia.services.content.JCRCallback
+import org.jahia.services.content.JCRNodeWrapper
 import org.jahia.services.content.JCRPublicationService
+import org.jahia.services.content.JCRSessionFactory
 import org.jahia.services.content.JCRSessionWrapper
 import org.jahia.services.content.JCRTemplate
+import org.jahia.services.usermanager.JahiaUserManagerService
 
 // Creates /sites/systemsite/categories/module-statuses and one subcategory per module status, with the titles,
-// summaries and definitions in English and French. ForgeStatusChoiceListInitializer offers these subcategories,
-// and the storefront reads them. An existing category keeps its texts, so an edited status is never overwritten.
+// summaries and definitions in English and French, and publishes them. ForgeStatusChoiceListInitializer offers
+// these subcategories, and the storefront reads them in the live workspace. An existing category keeps its texts,
+// so an edited status is never overwritten. Jahia runs this patch once per module, even after a failure, so a
+// failed publication logs the manual fix instead of throwing.
 
 String categoriesPath = '/sites/systemsite/categories'
 String rootName = 'module-statuses'
@@ -45,53 +50,66 @@ List<Map> statuses = [
 ]
 
 JCRTemplate jcrTemplate = JCRTemplate.getInstance()
+String rootPath = categoriesPath + '/' + rootName
+List<String> languages = ['en', 'fr']
 
-// Creates the missing categories, and returns each one with its texts.
-List<Map> created = jcrTemplate.doExecuteWithSystemSessionAsUser(null, Constants.EDIT_WORKSPACE, Locale.ENGLISH, { JCRSessionWrapper session ->
-    List<Map> added = []
+// Writes the texts of a category in each language, on its translation nodes, so one save holds them all.
+def writeTexts = { JCRNodeWrapper node, Map texts ->
+    languages.each { language ->
+        def translation = node.getOrCreateI18N(new Locale(language))
+        translation.setProperty('jcr:title', texts.title[language])
+        if (texts.summary) {
+            translation.setProperty('summary', texts.summary[language])
+            translation.setProperty('definition', texts.definition[language])
+        }
+    }
+}
+
+// Creates the missing categories with their texts, in one save, and returns how many it created.
+int created = jcrTemplate.doExecuteWithSystemSessionAsUser(null, Constants.EDIT_WORKSPACE, null, { JCRSessionWrapper session ->
+    int count = 0
     def categories = session.getNode(categoriesPath)
     def root = categories.hasNode(rootName) ? categories.getNode(rootName) : null
     if (root == null) {
         root = categories.addNode(rootName, 'jnt:category')
-        added << [path: root.path, texts: [title: rootTitle]]
+        writeTexts(root, [title: rootTitle])
+        count++
     }
     statuses.each { status ->
         if (!root.hasNode(status.name)) {
             def node = root.addNode(status.name, 'jnt:category')
             node.addMixin('jmix:forgeStatusInfo')
-            added << [path: node.path, texts: status]
+            writeTexts(node, status)
+            count++
         }
     }
     session.save()
-    return added
-} as JCRCallback<List<Map>>)
+    return count
+} as JCRCallback<Integer>)
 
-if (created.isEmpty()) {
-    log.info('The module status categories exist under {}/{}: nothing to create', categoriesPath, rootName)
+boolean live = jcrTemplate.doExecuteWithSystemSessionAsUser(null, Constants.LIVE_WORKSPACE, null, { JCRSessionWrapper session ->
+    session.nodeExists(rootPath)
+} as JCRCallback<Boolean>)
+if (created == 0 && live) {
+    log.info('The module status categories exist under {}: nothing to create', rootPath)
     return
 }
 
-['en', 'fr'].each { language ->
-    jcrTemplate.doExecuteWithSystemSessionAsUser(null, Constants.EDIT_WORKSPACE, new Locale(language), { JCRSessionWrapper session ->
-        created.each { category ->
-            def node = session.getNode(category.path)
-            node.setProperty('jcr:title', category.texts.title[language])
-            if (category.texts.summary) {
-                node.setProperty('summary', category.texts.summary[language])
-                node.setProperty('definition', category.texts.definition[language])
-            }
-        }
-        session.save()
-        return null
-    } as JCRCallback)
-}
-
-// The storefront reads the categories in the live workspace.
-jcrTemplate.doExecuteWithSystemSessionAsUser(null, Constants.EDIT_WORKSPACE, null, { JCRSessionWrapper session ->
-    String rootId = session.getNode(categoriesPath + '/' + rootName).identifier
+// The storefront reads the categories in the live workspace. The publication reads the session of the current
+// user, and a patch can run on a thread with none, so it runs as root.
+JCRSessionFactory sessionFactory = JCRSessionFactory.getInstance()
+def previousUser = sessionFactory.getCurrentUser()
+try {
+    sessionFactory.setCurrentUser(JahiaUserManagerService.getInstance().lookupRootUser().getJahiaUser())
+    String rootId = jcrTemplate.doExecuteWithSystemSessionAsUser(null, Constants.EDIT_WORKSPACE, null, { JCRSessionWrapper session ->
+        session.getNode(rootPath).identifier
+    } as JCRCallback<String>)
     JCRPublicationService.getInstance().publishByMainId(rootId, Constants.EDIT_WORKSPACE, Constants.LIVE_WORKSPACE,
-            ['en', 'fr'] as Set, true, null)
-    return null
-} as JCRCallback)
-
-log.info('Created {} module status categories under {}/{}', created.size(), categoriesPath, rootName)
+            languages as Set, true, null)
+    log.info('Created {} module status categories under {}, and published them', created, rootPath)
+} catch (Exception e) {
+    log.error('Created {} module status categories under {}, but cannot publish them: publish {} in jContent', created,
+            rootPath, rootPath, e)
+} finally {
+    sessionFactory.setCurrentUser(previousUser)
+}
