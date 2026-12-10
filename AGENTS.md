@@ -40,8 +40,7 @@ Which packages get DS descriptors generated is controlled by the bnd
 - ⚠️ **CRITICAL GOTCHA**: `_dsannotations` is an explicit allow-list that *replaces*
   bnd's default `*`, so it must enumerate **every** package that holds a `@Component`:
   `org.jahia.modules.forge.graphql.*`, `…actions.*`, `…proxy.*`, `…settings.*`, `…filters.*`,
-  `…statuses.*` (the choices of the status field), `…cache.*` (the cache key part of the edge origin),
-  `…valve.*` (the guest valve of the public edge), `…migration.*` (the role migrations) **and `…security.*`**
+  `…statuses.*`, `…cache.*`, `…valve.*`, `…migration.*` **and `…security.*`**
   (the advisories lock and its listeners). Any package left out
   is silently NOT scanned and its component never registers. This has bitten the module twice: a past commit narrowed it to
   graphql-only (un-registering every `@Component(service=Action.class)`), and

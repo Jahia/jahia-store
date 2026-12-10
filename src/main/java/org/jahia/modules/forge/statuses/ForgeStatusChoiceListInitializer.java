@@ -72,12 +72,12 @@ public class ForgeStatusChoiceListInitializer implements ModuleChoiceListInitial
         try {
             List<ChoiceListValue> choices = template().doExecuteWithSystemSessionAsUser(null,
                     Constants.EDIT_WORKSPACE, locale, ForgeStatusChoiceListInitializer::statuses);
-            if (choices.isEmpty() && missingLogged.compareAndSet(false, true)) {
+            if (!choices.isEmpty()) {
+                missingLogged.set(false);
+            } else if (missingLogged.compareAndSet(false, true)) {
                 LOGGER.warn("No module status under {}: the status field offers no choice. In jContent, create one "
                         + "subcategory per value that the modules store, such as community, each with the mixin "
                         + "\"Module status\"", ROOT_PATH);
-            } else if (!choices.isEmpty()) {
-                missingLogged.set(false);
             }
             return choices;
         } catch (RepositoryException | RuntimeException e) {
