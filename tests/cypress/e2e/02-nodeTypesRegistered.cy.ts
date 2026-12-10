@@ -75,8 +75,8 @@ describe('Module status categories', () => {
                     expect(nodes.map(n => n.name)).to.deep.equal(statuses);
                     const reviewed = nodes.find(n => n.name === 'community-reviewed');
                     expect(reviewed.displayName).to.equal('Community (reviewed)');
-                    expect(reviewed.summary.value).to.contain('scanned for security vulnerabilities');
-                    expect(reviewed.definition.value).to.contain('open issues on its GitHub repository');
+                    expect(reviewed.summary.value).to.contain('safe to use in production');
+                    expect(reviewed.definition.value).to.contain('passes the Jahia security scan');
                 });
         });
     });

@@ -184,7 +184,7 @@ describe('Storefront read views (JS module)', () => {
                 .should('deep.equal', ['community', 'community-reviewed', 'labs', 'supported', 'legacy']);
             cy.get('#status-community-reviewed')
                 .should('contain.text', 'Community (reviewed)')
-                .and('contain.text', 'scanned for security vulnerabilities');
+                .and('contain.text', 'passes the Jahia security scan');
         });
     });
 
