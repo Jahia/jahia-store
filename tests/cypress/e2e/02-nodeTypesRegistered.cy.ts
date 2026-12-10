@@ -95,7 +95,7 @@ describe('Module status categories', () => {
                 });
                 const supported = nodes.find(n => n.name === 'supported');
                 expect(supported.summary.value).to.contain('Supporté officiellement par Jahia');
-                expect(supported.definition.value).to.contain("l'équipe support de Jahia vous aide");
+                expect(supported.definition.value).to.contain('l\'équipe support de Jahia vous aide');
             });
     });
 
@@ -149,7 +149,7 @@ describe('Module status categories', () => {
             setCommunityTitle('Community (edited)');
             ['EDIT', 'LIVE'].forEach(workspace =>
                 cy.apollo({mutation: deleteNodeInWorkspace, variables: {workspace, pathOrId: `${root}/legacy`}}));
-            // cy.apollo yields a failed delete, so check that the status is gone before the patch runs.
+            // A failed delete still yields from cy.apollo, so check that the status is gone before the patch runs.
             ['EDIT', 'LIVE'].forEach(workspace =>
                 titles(workspace).should((nodes: Status[]) => expect(nodes.map(n => n.name)).to.not.include('legacy')));
             cy.executeGroovy('groovy/runModuleStatusPatch.groovy', {}).then(result => {
