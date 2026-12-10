@@ -173,8 +173,8 @@ public final class CategorySettingsMutationExtension {
     /**
      * Resolve the site's configured root category (UUID stored in per-site OSGi config). The stored
      * value is checked again on every use (JSTORE-SEC-001): a root stored before the check existed,
-     * or written to the .cfg file by hand, that is not in /sites/systemsite/categories is refused,
-     * so no write can happen under it.
+     * or written to the .cfg file by hand, that is not in /sites/systemsite/categories or that is a
+     * module status is refused, so no write can happen under it.
      */
     private static JCRNodeWrapper resolveRoot(JCRSessionWrapper session, String siteKey) throws RepositoryException {
         final String rootUuid = ForgeSettingsMutationExtension.service().get(siteKey).getRootCategoryUuid();

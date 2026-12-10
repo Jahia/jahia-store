@@ -22,6 +22,15 @@
 - The repository no longer checks the value of the `status` field. jContent offers only the status
   categories, but a GraphQL or JCR write can store another value. The storefront shows that value, with
   a capital first letter, as its label, with no definition.
+- A store no longer manages the module statuses as its categories. `forge.setRootCategory` refuses
+  `module-statuses` and its subcategories, and `forge.addCategory` refuses to create `module-statuses`.
+  The category settings and the category facet of a store rooted at `/sites/systemsite/categories` leave
+  them out.
+
+### What to do
+
+- A store whose stored root category is a module status logs `The root category of site <site> is a
+  module status` and reads as having no root category. Set its root category again.
 
 ## 5.2.0 (2026-11-18)
 

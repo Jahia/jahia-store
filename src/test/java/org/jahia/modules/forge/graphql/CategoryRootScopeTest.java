@@ -4,6 +4,7 @@ import org.jahia.modules.forge.settings.ForgeSettings;
 import org.jahia.modules.forge.settings.ForgeSettingsService;
 import org.jahia.osgi.BundleUtils;
 import org.jahia.services.content.JCRCallback;
+import org.jahia.services.content.JCRContentUtils;
 import org.jahia.services.content.JCRNodeIteratorWrapper;
 import org.jahia.services.content.JCRNodeWrapper;
 import org.jahia.services.content.JCRSessionFactory;
@@ -131,7 +132,37 @@ class CategoryRootScopeTest {
         assertThat(saved.getValue().getRootCategoryUuid()).isEqualTo(ROOT_UUID);
     }
 
+    @ParameterizedTest(name = "setRootCategory refuses the module status {0}")
+    @ValueSource(strings = {"/sites/systemsite/categories/module-statuses",
+            "/sites/systemsite/categories/module-statuses/labs"})
+    @DisplayName("S1: setRootCategory refuses a module status, although it is in the shared tree, and stores nothing")
+    void setRootCategory_moduleStatus_refused(String path) throws Exception {
+        category("status-uuid", path);
+        when(service.get(SITE)).thenReturn(ForgeSettings.builder().build());
+
+        assertThatThrownBy(() -> CategorySettingsMutationExtension.setRootCategory(SITE, "status-uuid"))
+                .isInstanceOf(ForgeSettingsException.class)
+                .satisfies(e -> assertThat(e.getCause()).hasMessageContaining("A module status cannot be"));
+        verify(service, never()).save(anyString(), any());
+    }
+
     // ---- S3: addCategory under a stored foreign root ---------------------------------------
+
+    @Test
+    @DisplayName("S3: addCategory refuses to create the module statuses under the shared tree root")
+    void addForgeCategory_moduleStatuses_refused() throws Exception {
+        final JCRNodeWrapper root = category(ROOT_UUID, "/sites/systemsite/categories");
+        storeRoot(ROOT_UUID);
+
+        try (MockedStatic<JCRContentUtils> utils = Mockito.mockStatic(JCRContentUtils.class)) {
+            utils.when(() -> JCRContentUtils.findAvailableNodeName(root, "module-statuses")).thenReturn("module-statuses");
+            assertThatThrownBy(() -> CategorySettingsMutationExtension.addForgeCategory(SITE, "module-statuses"))
+                    .isInstanceOf(ForgeSettingsException.class)
+                    .satisfies(e -> assertThat(e.getCause()).hasMessageContaining("cannot create the category"));
+        }
+        verify(root, never()).addNode(anyString(), anyString());
+        verify(systemSession, never()).save();
+    }
 
     @Test
     @DisplayName("S3: addCategory refuses to add under a stored root outside the shared tree")
