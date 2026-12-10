@@ -60,7 +60,9 @@ class ForgeStatusChoiceListInitializerTest {
     @Test
     @DisplayName("offers each status subcategory in order, valued by its name and labeled by its title")
     void offersEachStatus() throws Exception {
-        children(category("supported", "Supporté"), category("community-reviewed", "Community (revu)"));
+        JCRNodeWrapper supported = category("supported", "Supporté");
+        englishTitle(supported, "Supported");
+        children(supported, category("community-reviewed", "Community (revu)"));
 
         List<ChoiceListValue> choices = choices();
 
@@ -72,16 +74,20 @@ class ForgeStatusChoiceListInitializerTest {
     @DisplayName("labels a status with its English title in a language that has no title")
     void englishTitleFallback() throws Exception {
         JCRNodeWrapper reviewed = category("community-reviewed", "community-reviewed");
-        Node english = mock(Node.class);
-        Property title = mock(Property.class);
-        when(reviewed.hasI18N(Locale.ENGLISH)).thenReturn(true);
-        when(reviewed.getI18N(Locale.ENGLISH)).thenReturn(english);
-        when(english.hasProperty("jcr:title")).thenReturn(true);
-        when(english.getProperty("jcr:title")).thenReturn(title);
-        when(title.getString()).thenReturn("Community (reviewed)");
+        englishTitle(reviewed, "Community (reviewed)");
         children(reviewed);
 
         assertThat(choices()).extracting(ChoiceListValue::getDisplayName).containsExactly("Community (reviewed)");
+    }
+
+    @Test
+    @DisplayName("labels a status with its name when its English title cannot be read, and keeps the other statuses")
+    void unreadableTitle() throws Exception {
+        JCRNodeWrapper reviewed = category("community-reviewed", "community-reviewed");
+        when(reviewed.hasI18N(Locale.ENGLISH)).thenThrow(new RepositoryException("broken translation"));
+        children(category("labs", "Labs"), reviewed);
+
+        assertThat(choices()).extracting(ChoiceListValue::getDisplayName).containsExactly("Labs", "community-reviewed");
     }
 
     @Test
@@ -124,6 +130,16 @@ class ForgeStatusChoiceListInitializerTest {
         JCRNodeIteratorWrapper iterator = mock(JCRNodeIteratorWrapper.class);
         when(iterator.iterator()).thenReturn(Arrays.asList(nodes).iterator());
         when(root.getNodes()).thenReturn(iterator);
+    }
+
+    private static void englishTitle(JCRNodeWrapper node, String title) throws RepositoryException {
+        Node english = mock(Node.class);
+        Property property = mock(Property.class);
+        when(node.hasI18N(Locale.ENGLISH)).thenReturn(true);
+        when(node.getI18N(Locale.ENGLISH)).thenReturn(english);
+        when(english.hasProperty("jcr:title")).thenReturn(true);
+        when(english.getProperty("jcr:title")).thenReturn(property);
+        when(property.getString()).thenReturn(title);
     }
 
     private static JCRNodeWrapper category(String name, String title) throws RepositoryException {

@@ -150,7 +150,7 @@ describe('Module status categories', () => {
             });
         });
 
-        it('creates and publishes the status that an administrator deleted, in its place', () => {
+        it('creates and publishes the status that an administrator deleted', () => {
             ['EDIT', 'LIVE'].forEach(workspace => {
                 titles(workspace).should((nodes: Status[]) => {
                     expect(nodes.map(n => n.name)).to.deep.equal(statuses);

@@ -87,7 +87,9 @@ public final class CategorySettingsQueryExtension {
                     // every read. A root that is not a category of /sites/systemsite/categories reads
                     // as no root: nothing of it (path, name, children) is returned.
                     if (!ForgeCategoryScope.isAllowedRoot(root)) {
-                        LOGGER.warn("The root category of site {} is not a category under {}: ignoring it. Set the root again.",
+                        LOGGER.warn(ForgeCategoryScope.isModuleStatus(root.getPath())
+                                        ? "The root category of site {} is a module status: ignoring it. Set the root again."
+                                        : "The root category of site {} is not a category under {}: ignoring it. Set the root again.",
                                 siteKey, ForgeCategoryScope.CATEGORIES_ROOT_PATH);
                         return new GqlForgeCategorySettings(siteKey, null, null, null,
                                 siteLanguages, Collections.emptyList());

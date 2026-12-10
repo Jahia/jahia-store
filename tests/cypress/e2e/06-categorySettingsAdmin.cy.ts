@@ -175,12 +175,15 @@ describe('Category settings admin (React + GraphQL)', () => {
         });
 
         uuidOf(SHARED_CATEGORIES_PATH).then(sharedRootUuid => {
-            cy.apollo({mutation: setRootCategory, variables: {siteKey, rootCategoryUuid: sharedRootUuid}});
+            cy.apollo({mutation: setRootCategory, variables: {siteKey, rootCategoryUuid: sharedRootUuid}})
+                .its('data.forge.setRootCategory').should('equal', true);
         });
         cy.apollo({query: getCategorySettings, variables: {siteKey}})
             .its('data.forge.categorySettings.categories')
             .should((categories: Array<{name: string}>) => {
-                expect(categories.map(c => c.name)).to.not.include('module-statuses');
+                const names = categories.map(c => c.name);
+                expect(names).to.include(rootCategoryName);
+                expect(names).to.not.include('module-statuses');
             });
         uuidOf(`${SHARED_CATEGORIES_PATH}/module-statuses/labs`).then(labsUuid => {
             cy.apollo({mutation: deleteForgeCategory, variables: {siteKey, uuid: labsUuid}}).then(refused);

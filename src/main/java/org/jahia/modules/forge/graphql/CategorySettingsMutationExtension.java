@@ -1,6 +1,7 @@
 package org.jahia.modules.forge.graphql;
 
 import org.apache.commons.lang.StringUtils;
+import org.apache.jackrabbit.core.fs.FileSystem;
 import org.jahia.modules.forge.settings.ForgeSettingsService;
 import org.jahia.services.content.JCRCallback;
 import org.jahia.services.content.JCRContentUtils;
@@ -43,7 +44,10 @@ public final class CategorySettingsMutationExtension {
             // root at any node in the repository.
             final JCRNodeWrapper category = resolveCategory(session, rootCategoryUuid);
             // JSTORE-SEC-001: only a category of the shared tree /sites/systemsite/categories may be
-            // a store's root. Another site's subtree is refused, and so is the store's own site.
+            // a store's root. Another site's subtree is refused, and so are the store's own site and the module statuses.
+            if (ForgeCategoryScope.isModuleStatus(category.getPath())) {
+                throw new AccessDeniedException("A module status cannot be a store's root category: " + rootCategoryUuid);
+            }
             if (!ForgeCategoryScope.isAllowedRoot(category)) {
                 throw new AccessDeniedException("The root category must be under "
                         + ForgeCategoryScope.CATEGORIES_ROOT_PATH + ": " + rootCategoryUuid);
@@ -64,6 +68,9 @@ public final class CategorySettingsMutationExtension {
         return execute(siteKey, session -> {
             final JCRNodeWrapper root = resolveRoot(session, siteKey);
             final String safeName = JCRContentUtils.findAvailableNodeName(root, name);
+            if (ForgeCategoryScope.isModuleStatus(root.getPath() + FileSystem.SEPARATOR + safeName)) {
+                throw new AccessDeniedException("A store cannot create the category of the module statuses: " + name);
+            }
             final JCRNodeWrapper category = root.addNode(safeName, JNT_CATEGORY);
             session.save();
             return category.getIdentifier();
@@ -175,6 +182,11 @@ public final class CategorySettingsMutationExtension {
             throw new RepositoryException("No root category configured for site " + siteKey);
         }
         final JCRNodeWrapper root = resolveCategory(session, rootUuid);
+        if (ForgeCategoryScope.isModuleStatus(root.getPath())) {
+            LOGGER.warn("The root category of site {} is a module status: refusing category changes. Set the root again.",
+                    siteKey);
+            throw new AccessDeniedException("The root category of site " + siteKey + " is a module status");
+        }
         if (!ForgeCategoryScope.isAllowedRoot(root)) {
             LOGGER.warn("The root category of site {} is not under {}: refusing category changes. Set the root again.",
                     siteKey, ForgeCategoryScope.CATEGORIES_ROOT_PATH);
@@ -195,7 +207,10 @@ public final class CategorySettingsMutationExtension {
     private static void assertManagedBySite(JCRSessionWrapper session, String siteKey, JCRNodeWrapper category)
             throws RepositoryException {
         final JCRNodeWrapper root = resolveRoot(session, siteKey);
-        if (!category.getPath().startsWith(root.getPath() + "/") || ForgeCategoryScope.isModuleStatus(category.getPath())) {
+        if (ForgeCategoryScope.isModuleStatus(category.getPath())) {
+            throw new AccessDeniedException("Category " + category.getPath() + " is a module status, which no store manages");
+        }
+        if (!category.getPath().startsWith(root.getPath() + "/")) {
             throw new AccessDeniedException(
                     "Category " + category.getPath() + " is not within the site's root category");
         }

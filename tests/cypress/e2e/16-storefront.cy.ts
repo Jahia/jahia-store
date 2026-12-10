@@ -381,6 +381,28 @@ describe('Storefront read views (JS module)', () => {
         });
     });
 
+    describe('when an administrator edits a status category', () => {
+        const supported = '/sites/systemsite/categories/module-statuses/supported';
+        const seededSummary = 'Officially supported by Jahia. The support team helps you with any issue.';
+
+        after(() => {
+            setNodeProperty(supported, 'jcr:title', 'Supported', 'en');
+            setNodeProperty(supported, 'summary', seededSummary, 'en');
+        });
+
+        it('shows the edited label and definition on the badge, with no release', () => {
+            // A first visit caches the badge with the seeded texts, so the second one proves the cache flush.
+            cy.visit(detailRender);
+            cy.get('[data-detail] > header [data-status]', {timeout: 20000}).should('have.attr', 'data-tooltip', seededSummary);
+            setNodeProperty(supported, 'jcr:title', 'Supported (edited)', 'en');
+            setNodeProperty(supported, 'summary', 'Edited definition of the supported status.', 'en');
+            cy.visit(detailRender);
+            cy.get('[data-detail] > header [data-status]', {timeout: 20000})
+                .should('contain.text', 'Supported (edited)')
+                .and('have.attr', 'data-tooltip', 'Edited definition of the supported status.');
+        });
+    });
+
     it('keeps a status that no category offers, such as prereleased', () => {
         setNodeProperty(`${repo}/analytics`, 'status', 'prereleased', 'en');
         cy.visit(detailRender);

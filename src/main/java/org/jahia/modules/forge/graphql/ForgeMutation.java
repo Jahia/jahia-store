@@ -32,7 +32,7 @@ public class ForgeMutation {
 
     @GraphQLField
     @GraphQLName("setRootCategory")
-    @GraphQLDescription("Set the site's root category: a category under /sites/systemsite/categories, or that node itself")
+    @GraphQLDescription("Set the site's root category: a category under /sites/systemsite/categories, or that node itself, outside the module statuses (/sites/systemsite/categories/module-statuses)")
     public Boolean setRootCategory(
             @GraphQLName("siteKey") @GraphQLNonNull final String siteKey,
             @GraphQLName("rootCategoryUuid") @GraphQLNonNull final String rootCategoryUuid) {

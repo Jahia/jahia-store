@@ -20,8 +20,8 @@
   subcategory named `prereleased` to *Module statuses*, and turn on its mixin *Module status* to give it a
   short definition and a definition.
 - The repository no longer checks the value of the `status` field. jContent offers only the status
-  categories, but a GraphQL or JCR write can store another value. The storefront shows that value as its
-  label, with no definition.
+  categories, but a GraphQL or JCR write can store another value. The storefront shows that value, with
+  a capital first letter, as its label, with no definition.
 
 ## 5.2.0 (2026-11-18)
 

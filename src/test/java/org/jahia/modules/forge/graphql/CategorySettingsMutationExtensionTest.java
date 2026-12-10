@@ -21,6 +21,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
 /**
@@ -103,7 +104,7 @@ class CategorySettingsMutationExtensionTest {
         when(foreign.getPath()).thenReturn("/sites/systemsite/categories/other-store/x");
         ForgeSettingsService svc = serviceWithRoot("root-uuid");
 
-        try (MockedStatic<BundleUtils> b = org.mockito.Mockito.mockStatic(BundleUtils.class)) {
+        try (MockedStatic<BundleUtils> b = mockStatic(BundleUtils.class)) {
             b.when(() -> BundleUtils.getOsgiService(eq(ForgeSettingsService.class), isNull()))
                     .thenReturn(svc);
 
@@ -111,7 +112,8 @@ class CategorySettingsMutationExtensionTest {
                     declared("assertManagedBySite", JCRSessionWrapper.class, String.class, JCRNodeWrapper.class)
                             .invoke(null, session, "store", foreign))
                     .isInstanceOf(InvocationTargetException.class)
-                    .hasCauseInstanceOf(AccessDeniedException.class);
+                    .hasCauseInstanceOf(AccessDeniedException.class)
+                    .satisfies(e -> assertThat(e.getCause()).hasMessageContaining("is not within the site's root category"));
         }
     }
 
@@ -123,7 +125,7 @@ class CategorySettingsMutationExtensionTest {
         when(status.getPath()).thenReturn("/sites/systemsite/categories/module-statuses/supported");
         ForgeSettingsService svc = serviceWithRoot("root-uuid");
 
-        try (MockedStatic<BundleUtils> b = org.mockito.Mockito.mockStatic(BundleUtils.class)) {
+        try (MockedStatic<BundleUtils> b = mockStatic(BundleUtils.class)) {
             b.when(() -> BundleUtils.getOsgiService(eq(ForgeSettingsService.class), isNull()))
                     .thenReturn(svc);
 
@@ -131,7 +133,8 @@ class CategorySettingsMutationExtensionTest {
                     declared("assertManagedBySite", JCRSessionWrapper.class, String.class, JCRNodeWrapper.class)
                             .invoke(null, session, "store", status))
                     .isInstanceOf(InvocationTargetException.class)
-                    .hasCauseInstanceOf(AccessDeniedException.class);
+                    .hasCauseInstanceOf(AccessDeniedException.class)
+                    .satisfies(e -> assertThat(e.getCause()).hasMessageContaining("is a module status"));
         }
     }
 
@@ -143,7 +146,7 @@ class CategorySettingsMutationExtensionTest {
         when(child.getPath()).thenReturn("/sites/systemsite/categories/store/child");
         ForgeSettingsService svc = serviceWithRoot("root-uuid");
 
-        try (MockedStatic<BundleUtils> b = org.mockito.Mockito.mockStatic(BundleUtils.class)) {
+        try (MockedStatic<BundleUtils> b = mockStatic(BundleUtils.class)) {
             b.when(() -> BundleUtils.getOsgiService(eq(ForgeSettingsService.class), isNull()))
                     .thenReturn(svc);
 

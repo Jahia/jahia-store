@@ -12,8 +12,9 @@ import org.jahia.services.usermanager.JahiaUserManagerService
 // Creates /sites/systemsite/categories/module-statuses and one subcategory per module status, with the titles,
 // summaries and definitions in English and French, and publishes them. ForgeStatusChoiceListInitializer offers
 // these subcategories, and the storefront reads them in the live workspace. An existing category keeps its texts,
-// so an edited status is never overwritten, and only the categories created here are published. Jahia runs this
-// patch once per module, even after a failure, so each failure logs the manual fix.
+// so an edited status is never overwritten. The patch publishes the whole tree when its root is not live, else only
+// the categories it created. Jahia runs this patch once per module, even after a failure, so each failure logs the
+// manual fix.
 
 String categoriesPath = JahiaSitesService.SITES_JCR_PATH + FileSystem.SEPARATOR + JahiaSitesService.SYSTEM_SITE_KEY +
         FileSystem.SEPARATOR + 'categories'
@@ -94,28 +95,27 @@ try {
         return result
     } as JCRCallback<Map>)
 } catch (Exception e) {
-    log.error('Cannot create the module status categories under {}. Jahia does not run this patch again: create one '
-            + 'subcategory per status in jContent, each with the mixin "Module status", and publish them', rootPath, e)
+    log.error('Cannot create the module status categories under {}. Jahia does not run this patch again: in jContent, '
+            + 'create the subcategories {}, each with the mixin "Module status", and publish them', rootPath,
+            statuses*.name.join(', '), e)
     throw e
 }
-
-boolean live = jcrTemplate.doExecuteWithSystemSessionAsUser(null, Constants.LIVE_WORKSPACE, null, { JCRSessionWrapper session ->
-    session.nodeExists(rootPath)
-} as JCRCallback<Boolean>)
-if (created.ids.isEmpty() && live) {
-    log.info('The module status categories exist under {}: nothing to create', rootPath)
-    return
-}
 String done = created.names ? "Created the module statuses ${created.names.join(', ')} under ${rootPath}" :
-        "Found the module statuses under ${rootPath} unpublished"
+        "Found the module statuses under ${rootPath}"
 
-// The storefront reads the categories in the live workspace. The saves of this patch stayed unpublished when its
-// publication failed, although a category is jmix:autoPublish, so the patch publishes: the whole tree the first
-// time, then only what it created. The publication reads the session of the current user, and a patch can run on a
-// thread with none, so it runs as root.
+// The storefront reads the categories in the live workspace. A category is jmix:autoPublish, but a save on a thread
+// with no user, as at a module start, stays unpublished, so the patch publishes them. The publication reads the
+// session of the current user, so it runs as root.
 JCRSessionFactory sessionFactory = JCRSessionFactory.getInstance()
 def previousUser = sessionFactory.getCurrentUser()
 try {
+    boolean live = jcrTemplate.doExecuteWithSystemSessionAsUser(null, Constants.LIVE_WORKSPACE, null, { JCRSessionWrapper session ->
+        session.nodeExists(rootPath)
+    } as JCRCallback<Boolean>)
+    if (created.ids.isEmpty() && live) {
+        log.info('The module status categories exist under {}: nothing to create', rootPath)
+        return
+    }
     sessionFactory.setCurrentUser(JahiaUserManagerService.getInstance().lookupRootUser().getJahiaUser())
     def publication = JCRPublicationService.getInstance()
     if (live) {

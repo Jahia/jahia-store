@@ -24,7 +24,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * Offers the module statuses in the {@code status} field of {@code jmix:forgeElement}: one choice per subcategory
  * of the {@code module-statuses} category, in their order. A choice stores the name of the subcategory, which is
- * what a module holds, and shows its title in the editing language.
+ * what a module holds, and shows its title in the editing language, else its English title, else its name.
  *
  * <p>The patch {@code META-INF/patches/groovy/01-moduleStatusCategories.started.groovy} creates the categories.
  * They are read in a system session, so an editor who cannot read the system site still gets the choices.
@@ -73,8 +73,9 @@ public class ForgeStatusChoiceListInitializer implements ModuleChoiceListInitial
             List<ChoiceListValue> choices = template().doExecuteWithSystemSessionAsUser(null,
                     Constants.EDIT_WORKSPACE, locale, ForgeStatusChoiceListInitializer::statuses);
             if (choices.isEmpty() && missingLogged.compareAndSet(false, true)) {
-                LOGGER.warn("No module status under {}: the status field offers no choice. Create the status "
-                        + "categories in jContent, each with the mixin \"Module status\"", ROOT_PATH);
+                LOGGER.warn("No module status under {}: the status field offers no choice. In jContent, create one "
+                        + "subcategory per value that the modules store, such as community, each with the mixin "
+                        + "\"Module status\"", ROOT_PATH);
             } else if (!choices.isEmpty()) {
                 missingLogged.set(false);
             }
@@ -103,14 +104,19 @@ public class ForgeStatusChoiceListInitializer implements ModuleChoiceListInitial
         return choices;
     }
 
-    /** The title in the session language, else the English title that the patch writes, else the name. */
-    private static String label(JCRNodeWrapper status) throws RepositoryException {
+    /** The title in the session language, else the English title, else the name, also when a title cannot be read. */
+    private static String label(JCRNodeWrapper status) {
         String title = status.getDisplayableName();
-        if (title.equals(status.getName()) && status.hasI18N(Locale.ENGLISH)) {
-            Node english = status.getI18N(Locale.ENGLISH);
-            if (english.hasProperty(Constants.JCR_TITLE)) {
-                return english.getProperty(Constants.JCR_TITLE).getString();
+        try {
+            if (title.equals(status.getName()) && status.hasI18N(Locale.ENGLISH)) {
+                Node english = status.getI18N(Locale.ENGLISH);
+                if (english.hasProperty(Constants.JCR_TITLE)) {
+                    return english.getProperty(Constants.JCR_TITLE).getString();
+                }
             }
+        } catch (RepositoryException e) {
+            LOGGER.warn("Cannot read the English title of the module status {}: the status field shows {}",
+                    status.getPath(), title, e);
         }
         return title;
     }

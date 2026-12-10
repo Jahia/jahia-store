@@ -223,6 +223,8 @@ describe('Authoring views (JS module)', () => {
             .contains('dt', /status/i)
             .next('dd')
             .should('contain.text', 'Community (reviewed)');
+        // The badge of a reviewed module carries the medal before its label.
+        cy.get('[data-detail] > header [data-status="community-reviewed"]').find('svg').should('exist');
         cy.get('[data-tag-list]').should('contain.text', 'analytics').and('contain.text', 'charts');
     });
 
