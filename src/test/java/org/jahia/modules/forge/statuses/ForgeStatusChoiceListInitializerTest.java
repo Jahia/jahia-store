@@ -1,0 +1,110 @@
+package org.jahia.modules.forge.statuses;
+
+import org.jahia.services.content.JCRCallback;
+import org.jahia.services.content.JCRNodeIteratorWrapper;
+import org.jahia.services.content.JCRNodeWrapper;
+import org.jahia.services.content.JCRSessionWrapper;
+import org.jahia.services.content.JCRTemplate;
+import org.jahia.services.content.nodetypes.initializers.ChoiceListValue;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import javax.jcr.RepositoryException;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+/**
+ * The {@code status} field offers the subcategories of {@code module-statuses}: the stored value is the name of a
+ * subcategory, the shown label its title.
+ */
+class ForgeStatusChoiceListInitializerTest {
+
+    private static final String ROOT = "/sites/systemsite/categories/module-statuses";
+
+    private JCRTemplate jcrTemplate;
+    private JCRSessionWrapper session;
+    private JCRNodeWrapper root;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        jcrTemplate = mock(JCRTemplate.class);
+        session = mock(JCRSessionWrapper.class);
+        root = mock(JCRNodeWrapper.class);
+        when(jcrTemplate.doExecuteWithSystemSessionAsUser(isNull(), eq("default"), eq(Locale.FRENCH), any()))
+                .thenAnswer(inv -> inv.<JCRCallback<?>>getArgument(3).doInJCR(session));
+        when(session.nodeExists(ROOT)).thenReturn(true);
+        when(session.getNode(ROOT)).thenReturn(root);
+    }
+
+    @Test
+    @DisplayName("registers under the name the CND gives, and reads the status category of the system site")
+    void keyAndRoot() {
+        assertThat(new ForgeStatusChoiceListInitializer().getKey()).isEqualTo("forgeStatuses");
+        assertThat(ForgeStatusChoiceListInitializer.ROOT_PATH).isEqualTo(ROOT);
+    }
+
+    @Test
+    @DisplayName("offers each status subcategory in order, valued by its name and labeled by its title")
+    void offersEachStatus() throws Exception {
+        children(category("supported", "Supporté"), category("community-reviewed", "Community (revu)"));
+
+        List<ChoiceListValue> choices = choices();
+
+        assertThat(choices).extracting(ChoiceListValue::getDisplayName).containsExactly("Supporté", "Community (revu)");
+        assertThat(choices).extracting(c -> c.getValue().getString()).containsExactly("supported", "community-reviewed");
+    }
+
+    @Test
+    @DisplayName("skips a child that is not a category")
+    void skipsOtherNodes() throws Exception {
+        JCRNodeWrapper other = mock(JCRNodeWrapper.class);
+        children(category("labs", "Labs"), other);
+
+        assertThat(choices()).extracting(ChoiceListValue::getDisplayName).containsExactly("Labs");
+    }
+
+    @Test
+    @DisplayName("offers nothing when the status category is missing")
+    void noRoot() throws RepositoryException {
+        when(session.nodeExists(ROOT)).thenReturn(false);
+
+        assertThat(choices()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("offers nothing, and does not throw, when the categories cannot be read")
+    void readFails() throws Exception {
+        when(session.getNode(ROOT)).thenThrow(new RepositoryException("no access"));
+
+        assertThat(choices()).isEmpty();
+    }
+
+    private List<ChoiceListValue> choices() {
+        return new ForgeStatusChoiceListInitializer(jcrTemplate)
+                .getChoiceListValues(null, null, Collections.emptyList(), Locale.FRENCH, Collections.emptyMap());
+    }
+
+    private void children(JCRNodeWrapper... nodes) throws RepositoryException {
+        JCRNodeIteratorWrapper iterator = mock(JCRNodeIteratorWrapper.class);
+        when(iterator.iterator()).thenReturn(Arrays.asList(nodes).iterator());
+        when(root.getNodes()).thenReturn(iterator);
+    }
+
+    private static JCRNodeWrapper category(String name, String title) throws RepositoryException {
+        JCRNodeWrapper node = mock(JCRNodeWrapper.class);
+        when(node.isNodeType("jnt:category")).thenReturn(true);
+        when(node.getName()).thenReturn(name);
+        when(node.getDisplayableName()).thenReturn(title);
+        return node;
+    }
+}

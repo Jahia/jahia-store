@@ -1,0 +1,19 @@
+# The module status categories that the patch 01-moduleStatusCategories creates, with their texts in one language.
+query GetModuleStatuses($workspace: Workspace!, $language: String!) {
+    jcr(workspace: $workspace) {
+        nodeByPath(path: "/sites/systemsite/categories/module-statuses") {
+            children(typesFilter: {types: ["jnt:category"]}) {
+                nodes {
+                    name
+                    displayName(language: $language)
+                    summary: property(name: "summary", language: $language) {
+                        value
+                    }
+                    definition: property(name: "definition", language: $language) {
+                        value
+                    }
+                }
+            }
+        }
+    }
+}

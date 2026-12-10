@@ -4,9 +4,20 @@
 
 ### Added
 
-- **Community (reviewed) status.** A module or package can take the status `community-reviewed`, shown as
-  *Community (reviewed)*, next to Community, Labs, Supported and Legacy. jContent now shows a label for each
-  status value instead of its key.
+- **Module statuses are categories.** The category *Module statuses* (`module-statuses`, under the
+  categories of the system site) holds one subcategory per status. The title of a subcategory is the label
+  of its status. Its *Short definition* and *Definition* fields hold the texts that the storefront shows.
+  An administrator edits, translates or adds a status in jContent, with no new release of the module.
+- **Community (reviewed) status.** On install or upgrade, the module creates the categories Community,
+  Community (reviewed), Labs, Supported and Legacy, in English and French, and publishes them. It never
+  changes a category that exists. A module or package can take the new status `community-reviewed`.
+- The status field of a module or package in jContent offers the status categories, labeled by their
+  titles. A module keeps its stored status value, which is the name of the subcategory.
+
+### Changed
+
+- The `prereleased` status is no longer offered. A module that holds it keeps it. To offer it again, add a
+  subcategory named `prereleased` to *Module statuses*.
 
 ## 5.2.0 (2026-11-18)
 
