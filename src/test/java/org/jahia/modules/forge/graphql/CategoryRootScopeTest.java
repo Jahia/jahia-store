@@ -4,6 +4,7 @@ import org.jahia.modules.forge.settings.ForgeSettings;
 import org.jahia.modules.forge.settings.ForgeSettingsService;
 import org.jahia.osgi.BundleUtils;
 import org.jahia.services.content.JCRCallback;
+import org.jahia.services.content.JCRContentUtils;
 import org.jahia.services.content.JCRNodeIteratorWrapper;
 import org.jahia.services.content.JCRNodeWrapper;
 import org.jahia.services.content.JCRSessionFactory;
@@ -20,6 +21,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 
+import javax.jcr.ItemNotFoundException;
 import java.util.Collections;
 import java.util.Locale;
 
@@ -42,6 +44,10 @@ import static org.mockito.Mockito.when;
  * ({@code categorySettings}, S2), the add ({@code addCategory}, S3), the title update and the delete
  * ({@code assertManagedBySite}, S5). A stored root outside the tree reads as "no root" and every write
  * under it is refused.
+ *
+ * <p>SEC-1013 — that tree is shared by every site, so the caller's own JCR rights decide which of its
+ * categories they may change: {@code setRootCategory} requires write on the chosen category, and the
+ * add and the delete run in the caller's own session after the same check.
  */
 class CategoryRootScopeTest {
 
@@ -51,6 +57,7 @@ class CategoryRootScopeTest {
     private static final String SHARED_ROOT = "/sites/systemsite/categories/store";
 
     private JCRSessionWrapper systemSession;
+    private JCRSessionWrapper callerSession;
     private ForgeSettingsService service;
     private MockedStatic<JCRTemplate> template;
     private MockedStatic<JCRSessionFactory> factory;
@@ -61,7 +68,7 @@ class CategoryRootScopeTest {
         systemSession = mock(JCRSessionWrapper.class);
         when(systemSession.nodeExists(SITE_PATH)).thenReturn(true);
 
-        final JCRSessionWrapper callerSession = mock(JCRSessionWrapper.class);
+        callerSession = mock(JCRSessionWrapper.class);
         ForgeSiteAccessTest.JCRNodeStub.wireAllowedCaller(callerSession, SITE_PATH);
 
         template = Mockito.mockStatic(JCRTemplate.class);
@@ -76,6 +83,7 @@ class CategoryRootScopeTest {
         final JCRSessionFactory sessionFactory = mock(JCRSessionFactory.class);
         factory.when(JCRSessionFactory::getInstance).thenReturn(sessionFactory);
         when(sessionFactory.getCurrentUserSession()).thenReturn(callerSession);
+        when(sessionFactory.getCurrentUserSession("default")).thenReturn(callerSession);
 
         service = mock(ForgeSettingsService.class);
         bundles = Mockito.mockStatic(BundleUtils.class);
@@ -89,9 +97,34 @@ class CategoryRootScopeTest {
         template.close();
     }
 
-    private JCRNodeWrapper category(String uuid, String path) throws Exception {
+    /**
+     * A category as both sessions see it: {@code system} in the ACL-bypassing session, {@code caller} in
+     * the caller's own session. The caller can read and write it unless a test says otherwise, as a
+     * server administrator can.
+     */
+    private static final class Category {
+        final JCRNodeWrapper system;
+        final JCRNodeWrapper caller;
+
+        Category(JCRNodeWrapper system, JCRNodeWrapper caller) {
+            this.system = system;
+            this.caller = caller;
+        }
+    }
+
+    private Category category(String uuid, String path) throws Exception {
+        return new Category(node(systemSession, uuid, path), callerNode(uuid, path, true));
+    }
+
+    private JCRNodeWrapper callerNode(String uuid, String path, boolean canWrite) throws Exception {
+        final JCRNodeWrapper node = node(callerSession, uuid, path);
+        when(node.hasPermission("jcr:write")).thenReturn(canWrite);
+        return node;
+    }
+
+    private static JCRNodeWrapper node(JCRSessionWrapper session, String uuid, String path) throws Exception {
         final JCRNodeWrapper node = mock(JCRNodeWrapper.class);
-        when(systemSession.getNodeByIdentifier(uuid)).thenReturn(node);
+        when(session.getNodeByIdentifier(uuid)).thenReturn(node);
         when(node.isNodeType("jnt:category")).thenReturn(true);
         when(node.getIdentifier()).thenReturn(uuid);
         when(node.getPath()).thenReturn(path);
@@ -136,13 +169,15 @@ class CategoryRootScopeTest {
     @Test
     @DisplayName("S3: addCategory refuses to add under a stored root outside the shared tree")
     void addForgeCategory_storedForeignRoot_refused() throws Exception {
-        final JCRNodeWrapper root = category(ROOT_UUID, "/sites/other/categories/root");
+        final Category root = category(ROOT_UUID, "/sites/other/categories/root");
         storeRoot(ROOT_UUID);
 
         assertThatThrownBy(() -> CategorySettingsMutationExtension.addForgeCategory(SITE, "widgets"))
                 .isInstanceOf(ForgeSettingsException.class);
-        verify(root, never()).addNode(anyString(), anyString());
+        verify(root.system, never()).addNode(anyString(), anyString());
+        verify(root.caller, never()).addNode(anyString(), anyString());
         verify(systemSession, never()).save();
+        verify(callerSession, never()).save();
     }
 
     // ---- S5: delete / title update keyed to a stored foreign root --------------------------
@@ -151,38 +186,141 @@ class CategoryRootScopeTest {
     @DisplayName("S5: deleteCategory refuses a child of a stored root outside the shared tree")
     void deleteForgeCategory_underStoredForeignRoot_refused() throws Exception {
         category(ROOT_UUID, "/sites/other/categories/root");
-        final JCRNodeWrapper victim = category("victim", "/sites/other/categories/root/victim");
+        final Category victim = category("victim", "/sites/other/categories/root/victim");
         storeRoot(ROOT_UUID);
 
         assertThatThrownBy(() -> CategorySettingsMutationExtension.deleteForgeCategory(SITE, "victim"))
                 .isInstanceOf(ForgeSettingsException.class);
-        verify(victim, never()).remove();
+        verify(victim.system, never()).remove();
+        verify(victim.caller, never()).remove();
         verify(systemSession, never()).save();
+        verify(callerSession, never()).save();
     }
 
     @Test
-    @DisplayName("S5: deleteCategory still deletes a child of a root in the shared tree")
-    void deleteForgeCategory_underSharedRoot_deleted() throws Exception {
+    @DisplayName("S5 / SEC-1013: deleteCategory deletes a child of a root in the shared tree, as the caller")
+    void deleteForgeCategory_underSharedRoot_deletedAsCaller() throws Exception {
         category(ROOT_UUID, SHARED_ROOT);
-        final JCRNodeWrapper child = category("child", SHARED_ROOT + "/child");
+        final Category child = category("child", SHARED_ROOT + "/child");
         storeRoot(ROOT_UUID);
 
         assertThat(CategorySettingsMutationExtension.deleteForgeCategory(SITE, "child")).isTrue();
-        verify(child).remove();
-        verify(systemSession).save();
+        verify(child.caller).remove();
+        verify(callerSession).save();
+        verify(child.system, never()).remove();
+        verify(systemSession, never()).save();
     }
 
     @Test
     @DisplayName("S5: updateCategoryTitles refuses a child of a stored root outside the shared tree")
     void updateForgeCategoryTitles_underStoredForeignRoot_refused() throws Exception {
         category(ROOT_UUID, "/sites/other/categories/root");
-        final JCRNodeWrapper victim = category("victim", "/sites/other/categories/root/victim");
+        final Category victim = category("victim", "/sites/other/categories/root/victim");
         storeRoot(ROOT_UUID);
 
         assertThatThrownBy(() -> CategorySettingsMutationExtension.updateForgeCategoryTitles(SITE, "victim",
                 Collections.singletonList(new InputCategoryTitle("en", "Hijacked"))))
                 .isInstanceOf(ForgeSettingsException.class);
-        verify(victim, never()).setProperty(anyString(), anyString());
+        verify(victim.system, never()).setProperty(anyString(), anyString());
+        verify(victim.caller, never()).setProperty(anyString(), anyString());
+    }
+
+    // ---- SEC-1013: the caller's own JCR rights decide ---------------------------------------
+    // The shared tree serves every site, so the site permission that opens these operations does not
+    // say which categories the caller may change. A site administrator holds no write there unless a
+    // server administrator granted it.
+
+    @ParameterizedTest(name = "setRootCategory refuses {0} when the caller cannot write it")
+    @ValueSource(strings = {"/sites/systemsite/categories", SHARED_ROOT})
+    @DisplayName("SEC-1013: setRootCategory refuses a category of the shared tree the caller cannot write, and stores nothing")
+    void setRootCategory_callerCannotWrite_refused(String path) throws Exception {
+        node(systemSession, ROOT_UUID, path);
+        callerNode(ROOT_UUID, path, false);
+        when(service.get(SITE)).thenReturn(ForgeSettings.builder().build());
+
+        assertThatThrownBy(() -> CategorySettingsMutationExtension.setRootCategory(SITE, ROOT_UUID))
+                .isInstanceOf(ForgeSettingsException.class);
+        verify(service, never()).save(anyString(), any());
+    }
+
+    @Test
+    @DisplayName("SEC-1013: setRootCategory refuses a category the caller cannot read, and stores nothing")
+    void setRootCategory_callerCannotRead_refused() throws Exception {
+        node(systemSession, ROOT_UUID, SHARED_ROOT);
+        when(callerSession.getNodeByIdentifier(ROOT_UUID)).thenThrow(new ItemNotFoundException(ROOT_UUID));
+        when(service.get(SITE)).thenReturn(ForgeSettings.builder().build());
+
+        assertThatThrownBy(() -> CategorySettingsMutationExtension.setRootCategory(SITE, ROOT_UUID))
+                .isInstanceOf(ForgeSettingsException.class);
+        verify(service, never()).save(anyString(), any());
+    }
+
+    @Test
+    @DisplayName("SEC-1013: addCategory refuses to add under a root of the shared tree the caller cannot write")
+    void addForgeCategory_callerCannotWriteRoot_refused() throws Exception {
+        final JCRNodeWrapper systemRoot = node(systemSession, ROOT_UUID, SHARED_ROOT);
+        final JCRNodeWrapper callerRoot = callerNode(ROOT_UUID, SHARED_ROOT, false);
+        storeRoot(ROOT_UUID);
+
+        // Stub the name lookup for any node, so a missing check would reach addNode and fail below.
+        try (MockedStatic<JCRContentUtils> utils = Mockito.mockStatic(JCRContentUtils.class)) {
+            utils.when(() -> JCRContentUtils.findAvailableNodeName(any(), anyString())).thenReturn("widgets");
+            assertThatThrownBy(() -> CategorySettingsMutationExtension.addForgeCategory(SITE, "widgets"))
+                    .isInstanceOf(ForgeSettingsException.class);
+        }
+        verify(systemRoot, never()).addNode(anyString(), anyString());
+        verify(callerRoot, never()).addNode(anyString(), anyString());
+        verify(systemSession, never()).save();
+        verify(callerSession, never()).save();
+    }
+
+    @Test
+    @DisplayName("SEC-1013: addCategory adds under a root of the shared tree as the caller")
+    void addForgeCategory_callerCanWriteRoot_addedAsCaller() throws Exception {
+        final Category root = category(ROOT_UUID, SHARED_ROOT);
+        final JCRNodeWrapper added = mock(JCRNodeWrapper.class);
+        when(added.getIdentifier()).thenReturn("added-uuid");
+        when(root.caller.addNode("widgets", "jnt:category")).thenReturn(added);
+        storeRoot(ROOT_UUID);
+
+        // findAvailableNodeName reads Jahia's SettingsBean, which a unit test does not start.
+        try (MockedStatic<JCRContentUtils> utils = Mockito.mockStatic(JCRContentUtils.class)) {
+            utils.when(() -> JCRContentUtils.findAvailableNodeName(root.caller, "widgets")).thenReturn("widgets");
+            assertThat(CategorySettingsMutationExtension.addForgeCategory(SITE, "widgets")).isEqualTo("added-uuid");
+        }
+        verify(callerSession).save();
+        verify(root.system, never()).addNode(anyString(), anyString());
+        verify(systemSession, never()).save();
+    }
+
+    @Test
+    @DisplayName("SEC-1013: deleteCategory refuses a child of the root that the caller cannot write")
+    void deleteForgeCategory_callerCannotWriteChild_refused() throws Exception {
+        category(ROOT_UUID, SHARED_ROOT);
+        final JCRNodeWrapper systemChild = node(systemSession, "child", SHARED_ROOT + "/child");
+        final JCRNodeWrapper callerChild = callerNode("child", SHARED_ROOT + "/child", false);
+        storeRoot(ROOT_UUID);
+
+        assertThatThrownBy(() -> CategorySettingsMutationExtension.deleteForgeCategory(SITE, "child"))
+                .isInstanceOf(ForgeSettingsException.class);
+        verify(systemChild, never()).remove();
+        verify(callerChild, never()).remove();
+        verify(callerSession, never()).save();
+        verify(systemSession, never()).save();
+    }
+
+    @Test
+    @DisplayName("SEC-1013: deleteCategory refuses a child of the root that the caller cannot read")
+    void deleteForgeCategory_callerCannotReadChild_refused() throws Exception {
+        category(ROOT_UUID, SHARED_ROOT);
+        final JCRNodeWrapper systemChild = node(systemSession, "child", SHARED_ROOT + "/child");
+        when(callerSession.getNodeByIdentifier("child")).thenThrow(new ItemNotFoundException("child"));
+        storeRoot(ROOT_UUID);
+
+        assertThatThrownBy(() -> CategorySettingsMutationExtension.deleteForgeCategory(SITE, "child"))
+                .isInstanceOf(ForgeSettingsException.class);
+        verify(systemChild, never()).remove();
+        verify(systemSession, never()).save();
     }
 
     // ---- S2: categorySettings read --------------------------------------------------------
@@ -198,7 +336,7 @@ class CategoryRootScopeTest {
     @DisplayName("S2: categorySettings reads a stored root outside the shared tree as no root, without reading it")
     void getForgeCategorySettings_storedForeignRoot_readsAsNoRoot(String path) throws Exception {
         wireSiteForRead();
-        final JCRNodeWrapper root = category(ROOT_UUID, path);
+        final JCRNodeWrapper root = category(ROOT_UUID, path).system;
         storeRoot(ROOT_UUID);
 
         final GqlForgeCategorySettings settings = CategorySettingsQueryExtension.getForgeCategorySettings(SITE);
@@ -217,7 +355,7 @@ class CategoryRootScopeTest {
     @DisplayName("S2: categorySettings reads a stored root that is not a jnt:category as no root")
     void getForgeCategorySettings_storedNonCategoryRoot_readsAsNoRoot() throws Exception {
         wireSiteForRead();
-        final JCRNodeWrapper root = category(ROOT_UUID, SHARED_ROOT);
+        final JCRNodeWrapper root = category(ROOT_UUID, SHARED_ROOT).system;
         when(root.isNodeType("jnt:category")).thenReturn(false);
         storeRoot(ROOT_UUID);
 
@@ -231,7 +369,7 @@ class CategoryRootScopeTest {
     @DisplayName("S2: categorySettings returns a stored root of the shared tree")
     void getForgeCategorySettings_sharedRoot_returned() throws Exception {
         wireSiteForRead();
-        final JCRNodeWrapper root = category(ROOT_UUID, SHARED_ROOT);
+        final JCRNodeWrapper root = category(ROOT_UUID, SHARED_ROOT).system;
         when(root.getDisplayableName()).thenReturn("Store");
         final JCRNodeIteratorWrapper noChildren = mock(JCRNodeIteratorWrapper.class);
         when(noChildren.hasNext()).thenReturn(false);
