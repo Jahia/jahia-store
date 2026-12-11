@@ -229,7 +229,7 @@ public final class ManageRolesQueryExtension {
                 }
             }
         } catch (RepositoryException e) {
-            LOGGER.debug("Could not resolve display names of {} {} principals", names.size(), type, e);
+            LOGGER.warn("Could not resolve display names of {} {} principals of site {}", names.size(), type, siteKey, e);
         }
     }
 

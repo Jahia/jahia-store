@@ -57,6 +57,18 @@ class ManageRolesPrincipalCheckTest {
     private final Map<String, List<String[]>> acl = new LinkedHashMap<>();
     /** Principals that exist, by query node type ("jnt:user" / "jnt:group"), name to display name. */
     private final Map<String, Map<String, String>> existing = new LinkedHashMap<>();
+    /** A second principal of the same name and type, as when a site user and a global user share it. */
+    private final Map<String, String> sameNameElsewhere = new LinkedHashMap<>();
+    /**
+     * The only statement shape the fake engine accepts: the name predicates grouped in parentheses
+     * before the scope, so an OR list of names can never match outside the site, /users and /groups,
+     * and every literal closed by an undoubled quote.
+     */
+    private static final Pattern STATEMENT_SHAPE = Pattern.compile(
+            "select \\* from \\[jnt:(user|group)] as p where "
+                    + "\\(localname\\(p\\) = '(?:[^']|'')*'(?: or localname\\(p\\) = '(?:[^']|'')*')*\\) "
+                    + "and \\(isdescendantnode\\(p, \\['" + SITE_PATH + "']\\) "
+                    + "or isdescendantnode\\(p, \\['/users']\\) or isdescendantnode\\(p, \\['/groups']\\)\\)");
     /** Every SQL2 statement the code under test ran, in order. */
     private final List<String> statements = new ArrayList<>();
     private MockedStatic<JCRTemplate> template;
@@ -110,6 +122,7 @@ class ManageRolesPrincipalCheckTest {
         when(workspace.getQueryManager()).thenReturn(queryManager);
         when(queryManager.createQuery(anyString(), eq(Query.JCR_SQL2))).thenAnswer(inv -> {
             final String statement = inv.getArgument(0);
+            assertThat(statement).as("the shape of a principal lookup").matches(STATEMENT_SHAPE);
             statements.add(statement);
             final QueryWrapper query = mock(QueryWrapper.class);
             final QueryResultWrapper result = mock(QueryResultWrapper.class);
@@ -126,13 +139,20 @@ class ManageRolesPrincipalCheckTest {
             // The literal ends at a quote that is not doubled: "'alice'' or ...'" is one literal, not 'alice'.
             final String literal = "localname(p) = '" + principal.getKey().replace("'", "''") + "'";
             if (Pattern.compile(Pattern.quote(literal) + "(?!')").matcher(statement).find()) {
-                final JCRNodeWrapper node = mock(JCRNodeWrapper.class);
-                when(node.getName()).thenReturn(principal.getKey());
-                when(node.getDisplayableName()).thenReturn(principal.getValue());
-                nodes.add(node);
+                nodes.add(principalNode(principal.getKey(), principal.getValue()));
+                if (sameNameElsewhere.containsKey(principal.getKey())) {
+                    nodes.add(principalNode(principal.getKey(), sameNameElsewhere.get(principal.getKey())));
+                }
             }
         }
         return nodes;
+    }
+
+    private static JCRNodeWrapper principalNode(String name, String displayName) {
+        final JCRNodeWrapper node = mock(JCRNodeWrapper.class);
+        when(node.getName()).thenReturn(name);
+        when(node.getDisplayableName()).thenReturn(displayName);
+        return node;
     }
 
     private static JCRNodeIteratorWrapper iteratorOver(List<JCRNodeWrapper> nodes) {
@@ -259,16 +279,35 @@ class ManageRolesPrincipalCheckTest {
     }
 
     @Test
-    @DisplayName("the read cost grows by one query per 100 principals, not by one per ACL entry")
+    @DisplayName("the read cost grows by one query per 100 principals, and every batch resolves its names")
     void read_batchesLargeAcls() {
         for (int i = 0; i < 250; i++) {
             grantedOnSite("u:user" + i, READER);
+        }
+        for (int i : new int[]{0, 99, 100, 249}) {
+            existing.get("jnt:user").put("user" + i, "User " + i);
         }
 
         final GqlManageRolesSettings settings = ManageRolesQueryExtension.getManageRolesSettings(SITE_KEY);
 
         assertThat(queriesOn("jnt:user")).isEqualTo(3);
-        assertThat(displayNames(settings, READER)).hasSize(250);
+        final List<String> readers = displayNames(settings, READER);
+        assertThat(readers).hasSize(250)
+                .contains("User 0", "User 99", "User 100", "User 249")
+                .contains("user1", "user98", "user101", "user248")
+                .doesNotContain("user0", "user99", "user100", "user249");
+    }
+
+    @Test
+    @DisplayName("a name found twice, on the site and globally, is listed once with the first match")
+    void read_firstMatchWinsForASharedName() {
+        existing.get("jnt:user").put("alice", "Alice (site)");
+        sameNameElsewhere.put("alice", "Alice (global)");
+        grantedOnSite("u:alice", READER);
+
+        final GqlManageRolesSettings settings = ManageRolesQueryExtension.getManageRolesSettings(SITE_KEY);
+
+        assertThat(displayNames(settings, READER)).containsExactly("Alice (site)");
     }
 
     @Test
