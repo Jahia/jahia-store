@@ -52,11 +52,9 @@ class ModuleListRssViewTest {
     @Test
     @DisplayName("the RSS query reads at most the newest 50 published versions")
     void rssQueryIsBoundedToPublishedVersions() throws Exception {
-        String query = jqomTag(view());
-
-        assertThat(query).as("the query is limited").contains("limit=\"50\"");
-        assertThat(query).as("the limit is not spent on drafts").contains("module.[published] = true");
-        assertThat(query).as("the newest versions first").contains("ORDER BY module.[jcr:lastModified] DESC");
+        assertThat(jqomTag(view()))
+                .as("the query is limited, skips drafts before the limit, and keeps the newest versions first")
+                .contains("limit=\"50\"", "module.[published] = true", "ORDER BY module.[jcr:lastModified] DESC");
     }
 
     private static String jqomTag(String view) {
