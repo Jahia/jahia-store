@@ -14,6 +14,20 @@
 
 ### Security
 
+- **SEC-1037: slow downloads through the store could hold the server's request threads.** The store's
+  download proxy, `/modules/mavenproxy`, relays artifacts from the store's Maven repository, also to
+  anonymous visitors of a public store. It copied each artifact with no time or size limit. Jahia lends
+  it only 2 connections to the repository server at a time, so a slow or very large download held a
+  request thread for as long as it lasted, and each download queued behind it held one more for up to
+  3 minutes. A download now waits at most 10 seconds for a connection, then gets a 503 answer. It stops
+  after 5 minutes, and an artifact larger than 200 MiB, the store's upload limit, is refused. The proxy
+  now also sends the artifact's length, so a client sees a stopped download as incomplete.
+
+  **Who is impacted:** public stores, whose downloads are open to anonymous visitors.
+
+  **What to do:** nothing. An artifact larger than 200 MiB can no longer be downloaded through the
+  store's proxy.
+
 - **SEC-1016: the store roles screen could be made slow with users that do not exist.** The store
   granted a role to any user or group name it received, without checking that the user or group exists.
   Each stored name then cost one more query every time the store roles screen was opened, so a few dozen
