@@ -84,16 +84,11 @@ public final class CategorySettingsQueryExtension {
                     }
 
                     // JSTORE-SEC-001: this session bypasses ACLs, so re-check the stored value on
-                    // every read. A root that is not a category of /sites/systemsite/categories, or that
-                    // is a module status, reads as no root: nothing of it (path, name, children) is returned.
+                    // every read. A root that is not a category of /sites/systemsite/categories reads
+                    // as no root: nothing of it (path, name, children) is returned.
                     if (!ForgeCategoryScope.isAllowedRoot(root)) {
-                        if (ForgeCategoryScope.isModuleStatus(root.getPath())) {
-                            LOGGER.warn("The root category of site {} is a module status: ignoring it. Set the root again.",
-                                    siteKey);
-                        } else {
-                            LOGGER.warn("The root category of site {} is not a category under {}: ignoring it. Set the root again.",
-                                    siteKey, ForgeCategoryScope.CATEGORIES_ROOT_PATH);
-                        }
+                        LOGGER.warn("The root category of site {} is not a category under {}: ignoring it. Set the root again.",
+                                siteKey, ForgeCategoryScope.CATEGORIES_ROOT_PATH);
                         return new GqlForgeCategorySettings(siteKey, null, null, null,
                                 siteLanguages, Collections.emptyList());
                     }
@@ -119,7 +114,7 @@ public final class CategorySettingsQueryExtension {
         final JCRNodeIteratorWrapper children = root.getNodes();
         while (children.hasNext()) {
             final JCRNodeWrapper child = (JCRNodeWrapper) children.nextNode();
-            if (!child.isNodeType(JNT_CATEGORY) || ForgeCategoryScope.isModuleStatus(child.getPath())) {
+            if (!child.isNodeType(JNT_CATEGORY)) {
                 continue;
             }
 

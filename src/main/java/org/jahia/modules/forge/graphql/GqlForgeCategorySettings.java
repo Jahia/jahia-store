@@ -56,7 +56,7 @@ public class GqlForgeCategorySettings {
     }
 
     @GraphQLField
-    @GraphQLDescription("Child jnt:category nodes of the root category, except the module statuses; empty when no root is configured")
+    @GraphQLDescription("Child jnt:category nodes of the root category; empty when no root is configured")
     public List<GqlForgeCategory> getCategories() {
         return categories;
     }

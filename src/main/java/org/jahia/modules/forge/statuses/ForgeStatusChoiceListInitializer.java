@@ -5,10 +5,10 @@ import org.jahia.api.Constants;
 import org.jahia.services.content.JCRNodeWrapper;
 import org.jahia.services.content.JCRSessionWrapper;
 import org.jahia.services.content.JCRTemplate;
+import org.jahia.services.content.decorator.JCRSiteNode;
 import org.jahia.services.content.nodetypes.ExtendedPropertyDefinition;
 import org.jahia.services.content.nodetypes.initializers.ChoiceListValue;
 import org.jahia.services.content.nodetypes.initializers.ModuleChoiceListInitializer;
-import org.jahia.services.sites.JahiaSitesService;
 import org.osgi.service.component.annotations.Component;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -22,24 +22,24 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Offers the module statuses in the {@code status} field of {@code jmix:forgeElement}: one choice per subcategory
- * of the {@code module-statuses} category, in their order. A choice stores the name of the subcategory, which is
- * what a module holds, and shows its title in the editing language, else its English title, else its name.
+ * Offers the module statuses of a store in the {@code status} field of {@code jmix:forgeElement}: one choice per
+ * {@code jnt:forgeModuleStatus} of {@code contents/module-statuses} in the site of the edited module, in their order.
+ * A choice stores the name of the status node, which is what a module holds, and shows its title in the editing
+ * language, else its English title, else its name.
  *
- * <p>The patch {@code META-INF/patches/groovy/01-moduleStatusCategories.started.groovy} creates the categories.
- * They are read in a system session, so an editor who cannot read the system site still gets the choices.
+ * <p>A new store gets its statuses from the import of the template set, and the patch
+ * {@code META-INF/patches/groovy/01-moduleStatuses.started.groovy} adds them to the stores that exist. The statuses
+ * are read in a system session, so an editor who cannot read them still gets the choices.
  */
 @Component(service = ModuleChoiceListInitializer.class, immediate = true)
 public class ForgeStatusChoiceListInitializer implements ModuleChoiceListInitializer {
 
     /** The initializer name that the CND gives: {@code choicelist[forgeStatuses]}. */
     static final String KEY = "forgeStatuses";
-    /** The category whose subcategories are the module statuses. */
-    public static final String ROOT_PATH = JahiaSitesService.SITES_JCR_PATH + FileSystem.SEPARATOR
-            + JahiaSitesService.SYSTEM_SITE_KEY + FileSystem.SEPARATOR + "categories" + FileSystem.SEPARATOR
-            + "module-statuses";
+    /** The list of the module statuses of a store, relative to its site. */
+    public static final String LIST_PATH = "contents" + FileSystem.SEPARATOR + "module-statuses";
 
-    private static final String CATEGORY = "jnt:category";
+    private static final String STATUS = "jnt:forgeModuleStatus";
     private static final Logger LOGGER = LoggerFactory.getLogger(ForgeStatusChoiceListInitializer.class);
 
     private final JCRTemplate jcrTemplate;
@@ -68,36 +68,62 @@ public class ForgeStatusChoiceListInitializer implements ModuleChoiceListInitial
     public List<ChoiceListValue> getChoiceListValues(ExtendedPropertyDefinition epd, String param,
                                                      List<ChoiceListValue> values, Locale locale,
                                                      Map<String, Object> context) {
+        String listPath = listPath(context);
+        if (listPath == null) {
+            return values;
+        }
         // A runtime failure must not break the whole jContent form, so it is caught with the repository one.
         try {
             List<ChoiceListValue> choices = template().doExecuteWithSystemSessionAsUser(null,
-                    Constants.EDIT_WORKSPACE, locale, ForgeStatusChoiceListInitializer::statuses);
+                    Constants.EDIT_WORKSPACE, locale, session -> statuses(session, listPath));
             if (!choices.isEmpty()) {
                 missingLogged.set(false);
             } else if (missingLogged.compareAndSet(false, true)) {
                 LOGGER.warn("No module status under {}: the status field offers no choice. In jContent, create one "
-                        + "subcategory per value that the modules store, such as community, each with the mixin "
-                        + "\"Module status\"", ROOT_PATH);
+                        + "\"Module status\" there per value that the modules store, such as community", listPath);
             }
             return choices;
         } catch (RepositoryException | RuntimeException e) {
-            LOGGER.warn("Cannot read the module statuses under {}: the status field offers no new choice", ROOT_PATH, e);
+            LOGGER.warn("Cannot read the module statuses under {}: the status field offers no new choice", listPath, e);
             return values;
         }
     }
 
     /**
-     * @param session a session in the editing language
-     * @return one choice per status subcategory, in order; none when the status category is missing
-     * @throws RepositoryException when a category cannot be read
+     * @param context the context of the jContent form: the edited node, or its parent on creation
+     * @return the path of the list of the module statuses of the site of that node; null when there is no node or
+     *         no site
      */
-    static List<ChoiceListValue> statuses(JCRSessionWrapper session) throws RepositoryException {
+    static String listPath(Map<String, Object> context) {
+        Object node = context == null ? null : context.get("contextNode");
+        if (!(node instanceof JCRNodeWrapper) && context != null) {
+            node = context.get("contextParent");
+        }
+        if (!(node instanceof JCRNodeWrapper)) {
+            return null;
+        }
+        try {
+            JCRSiteNode site = ((JCRNodeWrapper) node).getResolveSite();
+            return site == null ? null : site.getPath() + FileSystem.SEPARATOR + LIST_PATH;
+        } catch (RepositoryException e) {
+            LOGGER.warn("Cannot read the site of {}: the status field offers no new choice", node, e);
+            return null;
+        }
+    }
+
+    /**
+     * @param session  a session in the editing language
+     * @param listPath the list of the module statuses of a store
+     * @return one choice per status, in order; none when the list is missing
+     * @throws RepositoryException when a status cannot be read
+     */
+    static List<ChoiceListValue> statuses(JCRSessionWrapper session, String listPath) throws RepositoryException {
         List<ChoiceListValue> choices = new ArrayList<>();
-        if (!session.nodeExists(ROOT_PATH)) {
+        if (!session.nodeExists(listPath)) {
             return choices;
         }
-        for (JCRNodeWrapper status : session.getNode(ROOT_PATH).getNodes()) {
-            if (status.isNodeType(CATEGORY)) {
+        for (JCRNodeWrapper status : session.getNode(listPath).getNodes()) {
+            if (status.isNodeType(STATUS)) {
                 choices.add(new ChoiceListValue(label(status), status.getName()));
             }
         }

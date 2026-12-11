@@ -4,7 +4,6 @@ import org.jahia.modules.forge.settings.ForgeSettings;
 import org.jahia.modules.forge.settings.ForgeSettingsService;
 import org.jahia.osgi.BundleUtils;
 import org.jahia.services.content.JCRCallback;
-import org.jahia.services.content.JCRContentUtils;
 import org.jahia.services.content.JCRNodeIteratorWrapper;
 import org.jahia.services.content.JCRNodeWrapper;
 import org.jahia.services.content.JCRSessionFactory;
@@ -37,9 +36,9 @@ import static org.mockito.Mockito.when;
 
 /**
  * JSTORE-SEC-001 — a store's root category must be a category of the shared tree
- * {@code /sites/systemsite/categories} (that node itself or below), and not a module status. The
- * category operations run in an ACL-bypassing system session, so the rule is checked when the root is
- * stored ({@code setRootCategory}, S1) and again on every use of the stored value: the read
+ * {@code /sites/systemsite/categories} (that node itself or below). The category operations run in
+ * an ACL-bypassing system session, so the rule is checked when the root is stored
+ * ({@code setRootCategory}, S1) and again on every use of the stored value: the read
  * ({@code categorySettings}, S2), the add ({@code addCategory}, S3), the title update and the delete
  * ({@code assertManagedBySite}, S5). A stored root outside the tree reads as "no root" and every write
  * under it is refused.
@@ -132,37 +131,7 @@ class CategoryRootScopeTest {
         assertThat(saved.getValue().getRootCategoryUuid()).isEqualTo(ROOT_UUID);
     }
 
-    @ParameterizedTest(name = "setRootCategory refuses the module status {0}")
-    @ValueSource(strings = {"/sites/systemsite/categories/module-statuses",
-            "/sites/systemsite/categories/module-statuses/labs"})
-    @DisplayName("S1: setRootCategory refuses a module status, although it is in the shared tree, and stores nothing")
-    void setRootCategory_moduleStatus_refused(String path) throws Exception {
-        category("status-uuid", path);
-        when(service.get(SITE)).thenReturn(ForgeSettings.builder().build());
-
-        assertThatThrownBy(() -> CategorySettingsMutationExtension.setRootCategory(SITE, "status-uuid"))
-                .isInstanceOf(ForgeSettingsException.class)
-                .satisfies(e -> assertThat(e.getCause()).hasMessageContaining("A module status cannot be"));
-        verify(service, never()).save(anyString(), any());
-    }
-
-    // ---- S3: addCategory ------------------------------------------------------------------
-
-    @Test
-    @DisplayName("S3: addCategory refuses to create the module statuses under the shared tree root")
-    void addForgeCategory_moduleStatuses_refused() throws Exception {
-        final JCRNodeWrapper root = category(ROOT_UUID, "/sites/systemsite/categories");
-        storeRoot(ROOT_UUID);
-
-        try (MockedStatic<JCRContentUtils> utils = Mockito.mockStatic(JCRContentUtils.class)) {
-            utils.when(() -> JCRContentUtils.findAvailableNodeName(root, "module-statuses")).thenReturn("module-statuses");
-            assertThatThrownBy(() -> CategorySettingsMutationExtension.addForgeCategory(SITE, "module-statuses"))
-                    .isInstanceOf(ForgeSettingsException.class)
-                    .satisfies(e -> assertThat(e.getCause()).hasMessageContaining("cannot create the category"));
-        }
-        verify(root, never()).addNode(anyString(), anyString());
-        verify(systemSession, never()).save();
-    }
+    // ---- S3: addCategory under a stored foreign root ---------------------------------------
 
     @Test
     @DisplayName("S3: addCategory refuses to add under a stored root outside the shared tree")
@@ -172,19 +141,6 @@ class CategoryRootScopeTest {
 
         assertThatThrownBy(() -> CategorySettingsMutationExtension.addForgeCategory(SITE, "widgets"))
                 .isInstanceOf(ForgeSettingsException.class);
-        verify(root, never()).addNode(anyString(), anyString());
-        verify(systemSession, never()).save();
-    }
-
-    @Test
-    @DisplayName("S3: addCategory refuses to add under a stored root that is a module status")
-    void addForgeCategory_storedModuleStatusRoot_refused() throws Exception {
-        final JCRNodeWrapper root = category(ROOT_UUID, "/sites/systemsite/categories/module-statuses");
-        storeRoot(ROOT_UUID);
-
-        assertThatThrownBy(() -> CategorySettingsMutationExtension.addForgeCategory(SITE, "widgets"))
-                .isInstanceOf(ForgeSettingsException.class)
-                .satisfies(e -> assertThat(e.getCause()).hasMessageContaining("is a module status"));
         verify(root, never()).addNode(anyString(), anyString());
         verify(systemSession, never()).save();
     }
@@ -238,9 +194,8 @@ class CategoryRootScopeTest {
     }
 
     @ParameterizedTest(name = "categorySettings reads a stored root at {0} as no root")
-    @ValueSource(strings = {"/sites/other/categories/root", "/sites/store/cy-cats", "/sites/systemsite/categoriesX/a",
-            "/sites/systemsite/categories/module-statuses"})
-    @DisplayName("S2: categorySettings reads a stored root outside the shared tree, or a module status, as no root, without reading it")
+    @ValueSource(strings = {"/sites/other/categories/root", "/sites/store/cy-cats", "/sites/systemsite/categoriesX/a"})
+    @DisplayName("S2: categorySettings reads a stored root outside the shared tree as no root, without reading it")
     void getForgeCategorySettings_storedForeignRoot_readsAsNoRoot(String path) throws Exception {
         wireSiteForRead();
         final JCRNodeWrapper root = category(ROOT_UUID, path);

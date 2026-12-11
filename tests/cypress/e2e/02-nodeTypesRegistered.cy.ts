@@ -1,4 +1,5 @@
 import {DocumentNode} from 'graphql';
+import {createSite, deleteSite, publishAndWaitJobEnding} from '@jahia/cypress';
 
 /**
  * Verify that the JCR node types declared in jahia-store's definitions.cnd
@@ -25,7 +26,9 @@ describe('Forge node types registered', () => {
         'jnt:forgeSettings',
         'jnt:review',
         'jnt:reviews',
-        'jnt:addReview'
+        'jnt:addReview',
+        'jnt:forgeModuleStatusList',
+        'jnt:forgeModuleStatus'
     ];
 
     primaryTypes.forEach(typeName => {
@@ -40,7 +43,7 @@ describe('Forge node types registered', () => {
         });
     });
 
-    const mixinTypes = ['jmix:forge', 'jmix:forgeElement', 'jmix:forgeStatusInfo', 'jmix:reviews', 'jmix:reportedReview'];
+    const mixinTypes = ['jmix:forge', 'jmix:forgeElement', 'jmix:reviews', 'jmix:reportedReview'];
 
     mixinTypes.forEach(typeName => {
         it(`registers mixin type ${typeName}`, () => {
@@ -55,38 +58,65 @@ describe('Forge node types registered', () => {
     });
 });
 
-describe('Module status categories', () => {
+describe('Module statuses of a store', () => {
     const getModuleStatuses: DocumentNode = require('graphql-tag/loader!../fixtures/graphql/query/getModuleStatuses.graphql');
     const getStatusFieldChoices: DocumentNode = require('graphql-tag/loader!../fixtures/graphql/query/getStatusFieldChoices.graphql');
+    const setPropertyInWorkspace: DocumentNode = require('graphql-tag/loader!../fixtures/graphql/mutation/setPropertyInWorkspace.graphql');
+    const deleteNodeInWorkspace: DocumentNode = require('graphql-tag/loader!../fixtures/graphql/mutation/deleteNodeInWorkspace.graphql');
+    const siteKey = 'statusstore';
+    const listPath = `/sites/${siteKey}/contents/module-statuses`;
     const statuses = ['community', 'community-reviewed', 'labs', 'supported', 'legacy'];
 
     type Status = {name: string; displayName: string; summary: {value: string} | null; definition: {value: string} | null};
     type Field = {name: string; valueConstraints: {value: {string: string}; displayValue: string}[]};
 
+    const statusesIn = (workspace: string, language = 'en'): Cypress.Chainable<Status[]> =>
+        cy.apollo({query: getModuleStatuses, variables: {listPath, workspace, language}}).its('data.jcr.nodeByPath.children.nodes');
+    const setTitle = (status: string, value: string, language: string) =>
+        cy.apollo({
+            mutation: setPropertyInWorkspace,
+            variables: {workspace: 'EDIT', pathOrId: `${listPath}/${status}`, name: 'jcr:title', value, language}
+        });
+    const runPatch = () =>
+        cy.executeGroovy('groovy/runModuleStatusPatch.groovy', {}).then(result => {
+            expect(typeof result === 'string' ? result : JSON.stringify(result)).to.equal('RAN');
+        });
+
     before(() => {
         cy.login();
+        try {
+            deleteSite(siteKey);
+        } catch {
+            // ignore
+        }
+
+        // The import of the template set seeds the statuses of a new store.
+        createSite(siteKey, {languages: 'en,fr', templateSet: 'jahia-store-template', serverName: 'statusstore.local', locale: 'en'});
+        publishAndWaitJobEnding(`/sites/${siteKey}`, ['en', 'fr']);
+    });
+
+    after(() => {
+        deleteSite(siteKey);
     });
 
     ['EDIT', 'LIVE'].forEach(workspace => {
-        it(`creates one subcategory per status, with its texts, in the ${workspace} workspace`, () => {
-            cy.apollo({query: getModuleStatuses, variables: {workspace, language: 'en'}})
-                .its('data.jcr.nodeByPath.children.nodes')
-                .should((nodes: Status[]) => {
-                    expect(nodes.map(n => n.name)).to.deep.equal(statuses);
-                    const reviewed = nodes.find(n => n.name === 'community-reviewed');
-                    expect(reviewed.displayName).to.equal('Community (reviewed)');
-                    expect(reviewed.summary.value).to.contain('safe to use in production');
-                    expect(reviewed.definition.value).to.contain('passes the Jahia security scan');
-                });
+        it(`gives a new store one status per value, with its texts, in the ${workspace} workspace`, () => {
+            statusesIn(workspace).should((nodes: Status[]) => {
+                expect(nodes.map(n => n.name)).to.deep.equal(statuses);
+                const reviewed = nodes.find(n => n.name === 'community-reviewed');
+                expect(reviewed.displayName).to.equal('Community (reviewed)');
+                expect(reviewed.summary.value).to.contain('safe to use in production');
+                expect(reviewed.definition.value).to.contain('<li>It passes the Jahia security scan');
+            });
         });
     });
 
     it('translates the texts of each status in French', () => {
-        cy.apollo({query: getModuleStatuses, variables: {workspace: 'LIVE', language: 'fr'}})
+        cy.apollo({query: getModuleStatuses, variables: {listPath, workspace: 'LIVE', language: 'fr'}})
             .its('data.jcr.nodeByPath')
-            .should((root: {displayName: string; children: {nodes: Status[]}}) => {
-                expect(root.displayName).to.equal('Statuts des modules');
-                const nodes = root.children.nodes;
+            .should((list: {displayName: string; children: {nodes: Status[]}}) => {
+                expect(list.displayName).to.equal('Statuts des modules');
+                const nodes = list.children.nodes;
                 expect(nodes.map(n => n.name)).to.deep.equal(statuses);
                 nodes.forEach(n => {
                     expect(n.displayName, `the French title of ${n.name}`).to.not.equal(n.name);
@@ -99,27 +129,21 @@ describe('Module status categories', () => {
             });
     });
 
-    describe('in the jContent status field', () => {
-        const setPropertyInWorkspace: DocumentNode = require('graphql-tag/loader!../fixtures/graphql/mutation/setPropertyInWorkspace.graphql');
-        const setFrenchReviewedTitle = (value: string) =>
-            cy.apollo({
-                mutation: setPropertyInWorkspace,
-                variables: {workspace: 'EDIT', pathOrId: '/sites/systemsite/categories/module-statuses/community-reviewed', name: 'jcr:title', value, language: 'fr'}
-            });
+    describe('in the jContent status field of a new module of the store', () => {
         const english = ['Community', 'Community (reviewed)', 'Labs', 'Supported', 'Legacy'];
-        // The patch seeds the English titles in French too, so one French title differs here. German has no title.
+        // The import seeds the English titles in French too, so one French title differs here. German has no title.
         const labels: Record<string, string[]> = {
             en: english,
             fr: ['Community', 'Communauté (revue)', 'Labs', 'Supported', 'Legacy'],
             de: english
         };
 
-        before(() => setFrenchReviewedTitle('Communauté (revue)'));
-        after(() => setFrenchReviewedTitle('Community (reviewed)'));
+        before(() => setTitle('community-reviewed', 'Communauté (revue)', 'fr'));
+        after(() => setTitle('community-reviewed', 'Community (reviewed)', 'fr'));
 
         Object.keys(labels).forEach(language => {
-            it(`offers the status subcategories, labeled by their titles in ${language}`, () => {
-                cy.apollo({query: getStatusFieldChoices, variables: {parentPath: '/sites/systemsite', language}})
+            it(`offers the statuses of the store, labeled by their titles in ${language}`, () => {
+                cy.apollo({query: getStatusFieldChoices, variables: {parentPath: `/sites/${siteKey}/contents/modules-repository`, language}})
                     .its('data.forms.createForm.sections')
                     .should(sections => {
                         const fields: Field[] = sections.flatMap(s => s.fieldSets).flatMap(fs => fs.fields);
@@ -132,47 +156,50 @@ describe('Module status categories', () => {
         });
     });
 
-    describe('when the patch runs again', () => {
-        const setPropertyInWorkspace: DocumentNode = require('graphql-tag/loader!../fixtures/graphql/mutation/setPropertyInWorkspace.graphql');
-        const deleteNodeInWorkspace: DocumentNode = require('graphql-tag/loader!../fixtures/graphql/mutation/deleteNodeInWorkspace.graphql');
-        const root = '/sites/systemsite/categories/module-statuses';
-
-        const setCommunityTitle = (value: string) =>
-            cy.apollo({
-                mutation: setPropertyInWorkspace,
-                variables: {workspace: 'EDIT', pathOrId: `${root}/community`, name: 'jcr:title', value, language: 'en'}
-            });
-        const titles = (workspace: string): Cypress.Chainable<Status[]> =>
-            cy.apollo({query: getModuleStatuses, variables: {workspace, language: 'en'}}).its('data.jcr.nodeByPath.children.nodes');
-
+    describe('when the patch runs on a store with no status list, as on an upgrade', () => {
         before(() => {
-            setCommunityTitle('Community (edited)');
+            ['LIVE', 'EDIT'].forEach(workspace =>
+                cy.apollo({mutation: deleteNodeInWorkspace, variables: {workspace, pathOrId: listPath}}));
+            // A failed delete still yields from cy.apollo, so check that the list is gone before the patch runs.
             ['EDIT', 'LIVE'].forEach(workspace =>
-                cy.apollo({mutation: deleteNodeInWorkspace, variables: {workspace, pathOrId: `${root}/legacy`}}));
-            // A failed delete still yields from cy.apollo, so check that the status is gone before the patch runs.
-            ['EDIT', 'LIVE'].forEach(workspace =>
-                titles(workspace).should((nodes: Status[]) => expect(nodes.map(n => n.name)).to.not.include('legacy')));
-            cy.executeGroovy('groovy/runModuleStatusPatch.groovy', {}).then(result => {
-                expect(typeof result === 'string' ? result : JSON.stringify(result)).to.equal('RAN');
+                cy.apollo({query: getModuleStatuses, variables: {listPath, workspace, language: 'en'}})
+                    .its('data.jcr.nodeByPath').should('be.null'));
+            runPatch();
+        });
+
+        it('creates and publishes the statuses of the store, with their texts', () => {
+            ['EDIT', 'LIVE'].forEach(workspace => {
+                statusesIn(workspace).should((nodes: Status[]) => {
+                    expect(nodes.map(n => n.name)).to.deep.equal(statuses);
+                    expect(nodes.find(n => n.name === 'labs').summary.value).to.contain('proof of concept');
+                });
             });
+        });
+    });
+
+    describe('when the patch runs again', () => {
+        before(() => {
+            setTitle('community', 'Community (edited)', 'en');
+            ['LIVE', 'EDIT'].forEach(workspace =>
+                cy.apollo({mutation: deleteNodeInWorkspace, variables: {workspace, pathOrId: `${listPath}/legacy`}}));
+            ['EDIT', 'LIVE'].forEach(workspace =>
+                statusesIn(workspace).should((nodes: Status[]) => expect(nodes.map(n => n.name)).to.not.include('legacy')));
+            runPatch();
         });
 
         after(() => {
-            setCommunityTitle('Community');
+            setTitle('community', 'Community', 'en');
         });
 
-        // A category auto-publishes (jmix:autoPublish), so the edit is live too.
         it('keeps the title that an administrator edited', () => {
-            ['EDIT', 'LIVE'].forEach(workspace => {
-                titles(workspace).should((nodes: Status[]) => {
-                    expect(nodes.find(n => n.name === 'community').displayName).to.equal('Community (edited)');
-                });
+            statusesIn('EDIT').should((nodes: Status[]) => {
+                expect(nodes.find(n => n.name === 'community').displayName).to.equal('Community (edited)');
             });
         });
 
         it('creates and publishes the status that an administrator deleted', () => {
             ['EDIT', 'LIVE'].forEach(workspace => {
-                titles(workspace).should((nodes: Status[]) => {
+                statusesIn(workspace).should((nodes: Status[]) => {
                     expect(nodes.map(n => n.name)).to.deep.equal(statuses);
                     const legacy = nodes.find(n => n.name === 'legacy');
                     expect(legacy.displayName).to.equal('Legacy');

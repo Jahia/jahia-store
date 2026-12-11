@@ -108,15 +108,14 @@ authenticated users are denied (`GqlAccessDeniedException`). This shapes the API
   outside that tree reads as "no root" with a WARN and every write under it is refused. E2E specs
   create their roots there with `tests/cypress/support/sharedCategories.ts` and delete them in
   `after()`, since `deleteSite` does not.
-- **Module statuses are categories.** Each subcategory of `/sites/systemsite/categories/module-statuses`
-  is a status: its name is the value that `status` stores, its title the label, and the mixin
-  `jmix:forgeStatusInfo` adds the `summary` and `definition` texts. The patch
-  `META-INF/patches/groovy/01-moduleStatusCategories.started.groovy` creates the missing ones once. It
-  publishes the whole tree when its root is not live, else only what it creates. A category is
-  `jmix:autoPublish`, so an edit in jContent is live at its save, but a save on a thread with no user, as at
-  a module start, stays unpublished. `choicelist[forgeStatuses]` (`statuses/ForgeStatusChoiceListInitializer`)
-  offers them in jContent, and the template set reads them in live. Every store reads them, so
-  `ForgeCategoryScope` refuses them as a store root and as a category that a store manages.
+- **Module statuses are content of each store.** Each `jnt:forgeModuleStatus` of
+  `<site>/contents/module-statuses` (`jnt:forgeModuleStatusList`) is a status: its name is the value that
+  `status` stores, its title the label, `summary` the tooltip and `definition` the rich text of the status
+  page. A new store gets them from the import of `jahia-store-template`. The patch
+  `META-INF/patches/groovy/01-moduleStatuses.started.groovy` adds the missing ones to each existing store
+  once, and publishes the whole list when it is not live, else only what it creates.
+  `choicelist[forgeStatuses]` (`statuses/ForgeStatusChoiceListInitializer`) offers the statuses of the site
+  of the edited module, and the template set reads them in live.
 
 ## Published-only rule (JSTORE-SEC-005)
 
@@ -156,7 +155,7 @@ src/main/java/org/jahia/modules/forge/
   proxy/       MavenProxy — artifact-download servlet (@Component)
   settings/    ForgeSettingsService + ForgeSiteDeletionListener (@Component)
   statuses/    ForgeStatusChoiceListInitializer (@Component): the choices of the status field, read from the
-               module-statuses categories
+               module statuses of the store
   cache/       EdgeOriginCacheKeyPartGenerator (@Component): the network of the request in the fragment cache key
   valve/       PublicEdgeGuestValve (@Component): a request through the public CDN is anonymous (SUPPORT-687)
   migration/   StoreAdministratorPublishMigration + StoreDeveloperRoleMigration (@Component): role permission

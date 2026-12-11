@@ -25,20 +25,21 @@
 
 [jmix:forge] > jmix:droppableContent, jmix:editorialContent mixin
 
-// status: jContent offers the names of the subcategories of /sites/systemsite/categories/module-statuses
-// (ForgeStatusChoiceListInitializer), but the repository accepts any string, such as a kept prereleased.
+// status: jContent offers the names of the module statuses of the store (ForgeStatusChoiceListInitializer),
+// but the repository accepts any string, such as a kept prereleased.
 [jmix:forgeElement] mixin
  - forcedRating (string) hidden
  - status (string, choicelist[forgeStatuses]) = 'community' indexed=no autocreated
 
 
-// The texts of a module status, on its subcategory of module-statuses: summary shows in a tooltip,
-// definition on the status page of the storefront.
-[jmix:forgeStatusInfo] mixin
- extends = jnt:category
- itemtype = content
+// The module statuses of a store, under contents/module-statuses, in the order of the storefront.
+[jnt:forgeModuleStatusList] > jnt:content, jmix:list, jmix:forge orderable
+ + * (jnt:forgeModuleStatus)
+
+// A module stores the name of its status node. summary shows in a tooltip, definition on the status page.
+[jnt:forgeModuleStatus] > jnt:content, mix:title, jmix:forge
  - summary (string, textarea) i18n
- - definition (string, textarea) i18n
+ - definition (string, richtext) i18n
 
 [jnt:forgeCategoryFilter] > jnt:content, jmix:forge, jmix:bindedComponent
  - categoryList (weakreference, category[autoSelectParent=false]) multiple

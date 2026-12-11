@@ -1,7 +1,6 @@
 package org.jahia.modules.forge.graphql;
 
 import org.apache.jackrabbit.core.fs.FileSystem;
-import org.jahia.modules.forge.statuses.ForgeStatusChoiceListInitializer;
 import org.jahia.services.content.JCRNodeWrapper;
 import org.jahia.services.sites.JahiaSitesService;
 
@@ -12,8 +11,7 @@ import javax.jcr.RepositoryException;
  * tree, {@code /sites/systemsite/categories}, not per site. A store's root category must be that
  * node or a category below it. Anything else (another site's subtree, the store's own site, any
  * other path) is refused when the root is stored and again each time the stored value is used,
- * because the category operations run in a system session that bypasses JCR ACLs. The module statuses are
- * categories of that tree too, and every store reads them, so no store manages them.
+ * because the category operations run in a system session that bypasses JCR ACLs.
  */
 final class ForgeCategoryScope {
 
@@ -26,24 +24,12 @@ final class ForgeCategoryScope {
         // Utility class — not instantiable.
     }
 
-    /**
-     * True when {@code node} is a {@code jnt:category} at or below {@link #CATEGORIES_ROOT_PATH}, outside the
-     * module statuses.
-     */
+    /** True when {@code node} is a {@code jnt:category} at or below {@link #CATEGORIES_ROOT_PATH}. */
     static boolean isAllowedRoot(JCRNodeWrapper node) throws RepositoryException {
         if (!node.isNodeType(JNT_CATEGORY)) {
             return false;
         }
         final String path = node.getPath();
-        return isAtOrBelow(path, CATEGORIES_ROOT_PATH) && !isModuleStatus(path);
-    }
-
-    /** True for the category of the module statuses and each category below it. */
-    static boolean isModuleStatus(String path) {
-        return isAtOrBelow(path, ForgeStatusChoiceListInitializer.ROOT_PATH);
-    }
-
-    private static boolean isAtOrBelow(String path, String ancestor) {
-        return ancestor.equals(path) || path.startsWith(ancestor + FileSystem.SEPARATOR);
+        return CATEGORIES_ROOT_PATH.equals(path) || path.startsWith(CATEGORIES_ROOT_PATH + FileSystem.SEPARATOR);
     }
 }

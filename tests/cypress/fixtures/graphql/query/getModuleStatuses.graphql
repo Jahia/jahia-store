@@ -1,9 +1,9 @@
-# The module status categories that the patch 01-moduleStatusCategories creates, with their texts in one language.
-query GetModuleStatuses($workspace: Workspace!, $language: String!) {
+# The module statuses of a store, at <site>/contents/module-statuses, with their texts in one language.
+query GetModuleStatuses($listPath: String!, $workspace: Workspace!, $language: String!) {
     jcr(workspace: $workspace) {
-        nodeByPath(path: "/sites/systemsite/categories/module-statuses") {
+        nodeByPath(path: $listPath) {
             displayName(language: $language)
-            children(typesFilter: {types: ["jnt:category"]}) {
+            children(typesFilter: {types: ["jnt:forgeModuleStatus"]}) {
                 nodes {
                     name
                     displayName(language: $language)

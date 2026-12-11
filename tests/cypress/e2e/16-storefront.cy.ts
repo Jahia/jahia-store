@@ -423,38 +423,52 @@ describe('Storefront read views (JS module)', () => {
         });
     });
 
-    describe('when an administrator edits a status category', () => {
-        const supported = '/sites/systemsite/categories/module-statuses/supported';
-        const seeded = {
-            'jcr:title': 'Supported',
-            summary: 'Officially supported by Jahia. The support team helps you with any issue.',
-            definition: 'Built by the Jahia engineering team and officially supported by Jahia. If you have an issue with the module, the Jahia support team helps you.'
+    describe('when an administrator edits a status of the store', () => {
+        const supported = `/sites/${siteKey}/contents/module-statuses/supported`;
+        type Version = {texts: Record<string, string>; shown: string; points: string[]};
+        const seeded: Version = {
+            texts: {
+                'jcr:title': 'Supported',
+                summary: 'Officially supported by Jahia. The support team helps you with any issue.',
+                definition: '<p>Built by the Jahia engineering team and officially supported by Jahia. If you have an issue with the module, the Jahia support team helps you.</p>'
+            },
+            shown: 'Built by the Jahia engineering team',
+            points: []
         };
-        const edited = {
-            'jcr:title': 'Supported (edited)',
-            summary: 'Edited short definition of the supported status.',
-            definition: 'Edited definition of the supported status.'
+        const edited: Version = {
+            texts: {
+                'jcr:title': 'Supported (edited)',
+                summary: 'Edited short definition of the supported status.',
+                definition: '<p>Edited definition of the supported status.</p><ul><li>A first point</li><li>A second point</li></ul>'
+            },
+            shown: 'Edited definition of the supported status.',
+            points: ['A first point', 'A second point']
         };
-        const setTexts = (texts: Record<string, string>) =>
-            Object.entries(texts).forEach(([name, value]) => setNodeProperty(supported, name, value, 'en'));
+        // A status is not published on save, so the edit reaches the live store through its publication.
+        const setTexts = (version: Version) => {
+            Object.entries(version.texts).forEach(([name, value]) => setNodeProperty(supported, name, value, 'en'));
+            publishAndWaitJobEnding(supported, ['en']);
+        };
+
         const live = `/cms/render/live/en/sites/${siteKey}/home`;
-        const visitAsGuest = (texts: typeof seeded) => {
+        const visitAsGuest = (version: Version) => {
+            const title = version.texts['jcr:title'];
             cy.visit(`${live}.html`);
-            cy.get('[data-forge-card] [data-status="supported"]', {timeout: 20000}).should('have.text', texts['jcr:title']);
+            cy.get('[data-forge-card] [data-status="supported"]', {timeout: 20000}).should('have.text', title);
             cy.visit(`${live}/module-statuses.html`);
-            cy.get('#status-supported', {timeout: 20000})
-                .should('contain.text', texts['jcr:title'])
-                .and('contain.text', texts.definition);
+            cy.get('#status-supported', {timeout: 20000}).should('contain.text', title).and('contain.text', version.shown);
+            cy.get('#status-supported li').should('have.length', version.points.length)
+                .each(($li, index) => expect($li.text()).to.equal(version.points[index]));
             cy.visit(`/cms/render/live/en${repo}/analytics.html`);
-            cy.get('[data-detail] > header [data-status]', {timeout: 20000}).should('have.attr', 'data-tooltip', texts.summary);
-            cy.get('[data-detail-info]').contains('dt', /status/i).next('dd').should('have.text', texts['jcr:title']);
+            cy.get('[data-detail] > header [data-status]', {timeout: 20000}).should('have.attr', 'data-tooltip', version.texts.summary);
+            cy.get('[data-detail-info]').contains('dt', /status/i).next('dd').should('have.text', title);
         };
 
         after(() => {
             setTexts(seeded);
         });
 
-        it('shows the edited texts to a visitor of the live store, with no release', () => {
+        it('shows the edited texts and the list of the definition to a visitor of the live store, with no release', () => {
             // Jahia caches no fragment for a user who can edit it, so a guest fills the cache of the card and the guide.
             publishAndWaitJobEnding(`/sites/${siteKey}`, ['en']);
             cy.logout();
@@ -464,10 +478,10 @@ describe('Storefront read views (JS module)', () => {
         });
     });
 
-    it('keeps a status that no category offers, such as prereleased', () => {
+    it('keeps a status that the store does not define, such as prereleased', () => {
         setNodeProperty(`${repo}/analytics`, 'status', 'prereleased', 'en');
         cy.visit(detailRender);
-        // The guide defines only the categories, so the badge links nowhere.
+        // The guide defines only the statuses of the store, so the badge links nowhere.
         cy.get('[data-detail] > header [data-status]', {timeout: 20000})
             .should('have.attr', 'data-status', 'prereleased')
             .and('not.have.attr', 'href');

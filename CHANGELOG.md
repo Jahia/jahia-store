@@ -4,34 +4,28 @@
 
 ### Added
 
-- **Module statuses are categories.** The category *Module statuses* (`module-statuses`, under the
-  categories of the system site) holds one subcategory per status. The title of a subcategory is the label
-  of its status. Its *Short definition* and *Definition* fields hold the texts that the storefront shows.
-  An administrator edits, translates or adds a status in jContent, with no new release of the module.
-- **Community (reviewed) status.** On install or upgrade, the module creates the categories Community,
-  Community (reviewed), Labs, Supported and Legacy, in English and French, and publishes them. It never
-  changes a category that exists. A module or package can take the new status `community-reviewed`.
-- The status field of a module or package in jContent offers the status categories, labeled by their
-  titles. A module keeps its stored status value, which is the name of the subcategory.
+- **Module statuses are content of each store.** The new type *Module status* (`jnt:forgeModuleStatus`)
+  holds a title, a short definition and a rich-text definition. A store keeps its statuses, in order, in
+  *contents/module-statuses* (`jnt:forgeModuleStatusList`). An administrator edits, translates, reorders
+  or adds a status in jContent, and publishes it, with no new release of the module.
+- **Community (reviewed) status.** On install or upgrade, the module adds the statuses Community,
+  Community (reviewed), Labs, Supported and Legacy, in English and French, to each store that has none of
+  them, and publishes them. It never changes a status that exists. A module or package can take the new
+  status `community-reviewed`.
+- The status field of a module or package in jContent offers the statuses of its store, labeled by their
+  titles. A module keeps its stored status value, which is the name of a status.
 
 ### Changed
 
 - The `prereleased` status is no longer offered. A module that holds it keeps it. To offer it again, add a
-  subcategory named `prereleased` to *Module statuses*, and turn on its mixin *Module status* to give it a
-  short definition and a definition.
-- The repository no longer checks the value of the `status` field. jContent offers only the status
-  categories, but a GraphQL or JCR write can store another value. The storefront shows that value, with
-  a capital first letter, as its label, with no definition.
-- A store no longer manages the module statuses as its categories. `forge.setRootCategory` refuses
-  `module-statuses` and its subcategories, and `forge.addCategory` refuses to create `module-statuses`.
-  The category settings and the category facet of a store rooted at `/sites/systemsite/categories` leave
-  them out.
+  *Module status* named `prereleased` to the statuses of the store.
+- The repository no longer checks the value of the `status` field. jContent offers only the statuses of
+  the store, but a GraphQL or JCR write can store another value. The storefront shows that value, with a
+  capital first letter, as its label, with no definition.
 
 ### What to do
 
-- Deploy with `jahia-store-template` 5.2.0, which reads the status categories.
-- A store whose stored root category is a module status logs `The root category of site <site> is a
-  module status` and reads as having no root category. Set its root category again.
+- Deploy with `jahia-store-template` 5.2.0, which reads the statuses of the store.
 
 ## 5.2.0 (2026-11-18)
 
