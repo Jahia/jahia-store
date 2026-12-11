@@ -9,7 +9,11 @@
 <%-- An item is listed only when its version AND its module are published: the store's shared rule
      (StoreVisibility.isPublished), the rule of moduleList.json. Testing the version flag alone listed the
      published versions of unpublished modules, with their download links (JSTORE-SEC-005, SEC-1015).
-     No owner exception: the feed is public and cached, it lists what everyone may see. --%>
+     No owner exception: the feed is public and cached, it lists what everyone may see.
+     The feed lists the newest published versions only, at most 50. Any visitor can force a cache miss
+     with an ec parameter, so a miss must not read, sort and render every version of the store (SEC-876).
+     The query keeps only published versions, so the limit is not spent on drafts; isPublished still
+     drops the versions of a draft module, which the query cannot see. --%>
 
 <template:addCacheDependency flushOnPathMatchingRegexp="\Q${currentNode.path}\E/.*"/>
 <?xml version="1.0" encoding="UTF-8"?>
@@ -23,7 +27,7 @@
         <lastBuildDate><fmt:formatDate value="${now}" pattern="EEE, dd MMM yyyy HH:mm:ss Z"/></lastBuildDate>
             <atom:link href="${url.server}${url.context}/feed.xml" rel="self" type="application/rss+xml"/>
         <description>New Jahia modules.</description>
-            <jcr:jqom var="result" statement="SELECT * FROM [jnt:forgeModuleVersion] as module WHERE ISDESCENDANTNODE(module,'${currentNode.path}') ORDER BY module.[jcr:lastModified] DESC"/>
+            <jcr:jqom var="result" limit="50" statement="SELECT * FROM [jnt:forgeModuleVersion] as module WHERE ISDESCENDANTNODE(module,'${currentNode.path}') AND module.[published] = true ORDER BY module.[jcr:lastModified] DESC"/>
             <c:forEach items="${result.nodes}" var="version">
                 <% pageContext.setAttribute("listed", StoreVisibility.isPublished((JCRNodeWrapper) pageContext.getAttribute("version"))); %>
                 <c:if test="${listed}">

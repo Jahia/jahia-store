@@ -44,4 +44,24 @@ class ModuleListRssViewTest {
     void rssViewDoesNotGateOnTheVersionFlagAlone() throws Exception {
         assertThat(view()).doesNotContain("<c:if test=\"${version.properties.published.boolean}\">");
     }
+
+    /**
+     * SEC-876: any visitor forces a cache miss with an {@code ec} parameter, so one miss must not read,
+     * sort and render every version of the store. The live proof is Cypress {@code 37-rssFeedLimit.cy.ts}.
+     */
+    @Test
+    @DisplayName("the RSS query reads at most the newest 50 published versions")
+    void rssQueryIsBoundedToPublishedVersions() throws Exception {
+        String query = jqomTag(view());
+
+        assertThat(query).as("the query is limited").contains("limit=\"50\"");
+        assertThat(query).as("the limit is not spent on drafts").contains("module.[published] = true");
+        assertThat(query).as("the newest versions first").contains("ORDER BY module.[jcr:lastModified] DESC");
+    }
+
+    private static String jqomTag(String view) {
+        int start = view.indexOf("<jcr:jqom");
+        assertThat(start).as("the view runs one JQOM query").isGreaterThanOrEqualTo(0);
+        return view.substring(start, view.indexOf("/>", start));
+    }
 }
