@@ -137,6 +137,7 @@ public class CreateEntryFromJar extends Action {
     private static final long MAX_TAR_ENTRY_SIZE_BYTES = 10L * 1024 * 1024;
     /** A safe Maven coordinate token: letters, digits, dot, underscore, hyphen only — no shell/expression metacharacters. */
     private static final Pattern SAFE_MAVEN_COORD = Pattern.compile("[A-Za-z0-9._-]+");
+    private static final Pattern BUNDLE_SYMBOLIC_NAME_PATTERN = Pattern.compile("[A-Za-z0-9_-]++(?:\\.[A-Za-z0-9_-]++)*+");
     /** Form params routed to the module node (the rest go to the version node). */
     private static final List<String> MODULE_PARAM_KEYS = Arrays.asList(DESCRIPTION, CATEGORY, "icon",
             AUTHOR_NAME_DISPLAYED_AS, AUTHOR_URL, AUTHOR_EMAIL, "FAQ", CODE_REPOSITORY, DOWNLOAD_COUNT,
@@ -394,7 +395,14 @@ public class CreateEntryFromJar extends Action {
         String reqVersionAttribute = attributes.getValue("Jahia-Required-Version");
         final String requiredVersion = VERSION_PREFIX + reqVersionAttribute;
         if (StringUtils.isEmpty(packageName) || StringUtils.isEmpty(reqVersionAttribute) || StringUtils.isEmpty(version)
-                || !isSafePackageName(packageName) || !isSafeRequiredVersion(reqVersionAttribute)) {
+                || !isSafePackageName(packageName) || !isSafeRequiredVersion(reqVersionAttribute)
+                || !isSafePackageVersion(version)) {
+            return errorResult(ctx.session, ERR_MISSING_MANIFEST_ATTRIBUTE);
+        }
+        // Each inner module becomes a node named after its Bundle-SymbolicName: check them all before writing
+        // any node, so a crafted name cannot place a node outside the package's modules list (SEC-1012).
+        final Collection<ModulesPackage.PackagedModule> packagedModules = ModulesPackage.create(jar).getModules().values();
+        if (!hasSafeSymbolicNames(packagedModules)) {
             return errorResult(ctx.session, ERR_MISSING_MANIFEST_ATTRIBUTE);
         }
         JCRNodeWrapper versions = getJahiaVersion(requiredVersion, ctx.resource, ctx.session);
@@ -427,7 +435,7 @@ public class CreateEntryFromJar extends Action {
         logger.info("Package version {} of {} successfully added",
                 ActionSecurityUtils.sanitizeForLog(version), ActionSecurityUtils.sanitizeForLog(title));
 
-        populatePackageModulesList(packageVersion, jar);
+        populatePackageModulesList(packageVersion, packagedModules);
 
         logger.info("Private App Store Package {} successfully created and added to repository {}",
                 ActionSecurityUtils.sanitizeForLog(packageName), modulesPackage.getParent().getPath());
@@ -454,13 +462,31 @@ public class CreateEntryFromJar extends Action {
         return modulesPackage;
     }
 
-    private static void populatePackageModulesList(JCRNodeWrapper packageVersion, JarFile jar) throws RepositoryException, IOException {
+    /**
+     * True when every inner module of a package carries a {@link #isSafeSymbolicName safe} Bundle-SymbolicName.
+     * Logs the first refused name.
+     */
+    private static boolean hasSafeSymbolicNames(Collection<ModulesPackage.PackagedModule> packagedModules) {
+        for (ModulesPackage.PackagedModule packagedModule : packagedModules) {
+            String symbolicName = packagedModule.getManifestAttributes().getValue(BUNDLE_SYMBOLIC_NAME);
+            if (!isSafeSymbolicName(symbolicName)) {
+                if (logger.isWarnEnabled()) {
+                    logger.warn("CreateEntryFromJar: rejected package: inner module Bundle-SymbolicName '{}' is not a symbolic name",
+                            ActionSecurityUtils.sanitizeForLog(symbolicName));
+                }
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static void populatePackageModulesList(JCRNodeWrapper packageVersion,
+                                                   Collection<ModulesPackage.PackagedModule> packagedModules) throws RepositoryException {
         JCRNodeWrapper modulesList = packageVersion.hasNode(MODULES_LIST)
                 ? packageVersion.getNode(MODULES_LIST)
                 : packageVersion.addNode(MODULES_LIST, "jnt:forgePackageModulesList");
 
-        Map<String, ModulesPackage.PackagedModule> packagedModuleMap = ModulesPackage.create(jar).getModules();
-        for (ModulesPackage.PackagedModule packagedModule : packagedModuleMap.values()) {
+        for (ModulesPackage.PackagedModule packagedModule : packagedModules) {
             String symbolicName = packagedModule.getManifestAttributes().getValue(BUNDLE_SYMBOLIC_NAME);
             JCRNodeWrapper module = modulesList.hasNode(symbolicName)
                     ? modulesList.getNode(symbolicName)
@@ -609,6 +635,24 @@ public class CreateEntryFromJar extends Action {
      */
     static boolean isSafePackageName(String name) {
         return isSafePathFragment(name);
+    }
+
+    /**
+     * True when {@code value} is an OSGi Bundle-SymbolicName: dot-separated tokens of letters, digits, '_'
+     * and '-' (OSGi Core, section 3.2.1.6). A package lists each inner module as a node named after this
+     * value, so a "..", "/" or "\\" would place the node elsewhere in the JCR tree, and a ":" would be read
+     * as a namespace prefix (SEC-1012). A header with directives, such as "a;singleton:=true", is refused.
+     */
+    static boolean isSafeSymbolicName(String value) {
+        return value != null && BUNDLE_SYMBOLIC_NAME_PATTERN.matcher(value).matches();
+    }
+
+    /**
+     * True when the archive-supplied Jahia-Package-Version is a plain version token. It is appended to the
+     * package name to form the version node name, so a "/" would nest or traverse the tree (SEC-1012).
+     */
+    static boolean isSafePackageVersion(String value) {
+        return isSafeMavenCoordinate(value);
     }
 
     /** True when {@code value} is a plain Maven coordinate token (no expression / option metacharacters). */
