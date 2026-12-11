@@ -80,7 +80,8 @@ describe('Accessibility — WCAG 2.2 AAA gate (JS module)', () => {
             variables: {parentPath: repo, name: 'analytics', title: 'Analytics Dashboard'}
         });
         setNodeProperty(`${repo}/analytics`, 'description', '<p>Real-time charts and KPI widgets.</p>', 'en');
-        setNodeProperty(`${repo}/analytics`, 'status', 'supported', 'en');
+        // The accent badge of a reviewed module is audited on the grid and on the module page.
+        setNodeProperty(`${repo}/analytics`, 'status', 'community-reviewed', 'en');
         setNodeProperty(`${repo}/analytics`, 'published', 'true', 'en');
         // GroupId drives the generated (mavenproxy) download URL, so the audit covers
         // the rendered download links too.
@@ -130,12 +131,18 @@ describe('Accessibility — WCAG 2.2 AAA gate (JS module)', () => {
         // Wait for the storefront grid to render, then a card, before auditing.
         cy.get('[data-forge-list]', {timeout: 20000});
         cy.contains('Analytics Dashboard').should('be.visible');
+        cy.get('[data-forge-card] [data-status="community-reviewed"]')
+            .should('have.css', 'background-color', 'rgb(232, 241, 252)')
+            .and('have.css', 'color', 'rgb(12, 63, 135)');
         audit();
     });
 
     it('module detail page has no WCAG 2.2 AAA violations', () => {
         cy.visit(detailRender);
         cy.contains('h1', 'Analytics Dashboard').should('be.visible');
+        cy.get('[data-detail] > header [data-status="community-reviewed"]')
+            .should('have.css', 'background-color', 'rgb(232, 241, 252)')
+            .and('have.css', 'color', 'rgb(12, 63, 135)');
         // Let the section tabs initialise (only the active panel is then visible).
         cy.get('[data-detail-tabs-ready]', {timeout: 20000});
         audit();
@@ -144,6 +151,12 @@ describe('Accessibility — WCAG 2.2 AAA gate (JS module)', () => {
     it('"My modules" page has no WCAG 2.2 AAA violations', () => {
         cy.visit(render('/home/my-modules'));
         cy.contains('[data-forge-card]', 'Analytics Dashboard').should('be.visible');
+        audit();
+    });
+
+    it('"Module statuses" page has no WCAG 2.2 AAA violations', () => {
+        cy.visit(render('/home/module-statuses'));
+        cy.get('[data-status-definition]', {timeout: 20000}).should('have.length.greaterThan', 0);
         audit();
     });
 

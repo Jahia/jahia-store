@@ -40,7 +40,8 @@ Which packages get DS descriptors generated is controlled by the bnd
 - ⚠️ **CRITICAL GOTCHA**: `_dsannotations` is an explicit allow-list that *replaces*
   bnd's default `*`, so it must enumerate **every** package that holds a `@Component`:
   `org.jahia.modules.forge.graphql.*`, `…actions.*`, `…proxy.*`, `…settings.*`, `…filters.*`,
-  **and `…security.*`** (the advisories lock and its listeners). Any package left out
+  `…statuses.*`, `…cache.*`, `…valve.*`, `…migration.*` **and `…security.*`**
+  (the advisories lock and its listeners). Any package left out
   is silently NOT scanned and its component never registers. This has bitten the module twice: a past commit narrowed it to
   graphql-only (un-registering every `@Component(service=Action.class)`), and
   `filters.*` was missing (so `PublishedModuleFilter` never registered → draft modules
@@ -107,6 +108,16 @@ authenticated users are denied (`GqlAccessDeniedException`). This shapes the API
   outside that tree reads as "no root" with a WARN and every write under it is refused. E2E specs
   create their roots there with `tests/cypress/support/sharedCategories.ts` and delete them in
   `after()`, since `deleteSite` does not.
+- **Module statuses are content of each store.** Each `jnt:forgeModuleStatus` of
+  `<site>/contents/module-statuses` (`jnt:forgeModuleStatusList`) is a status: its name is the value that
+  `status` stores, its title the label, `summary` the tooltip and `definition` the rich text of the status
+  page. A new store gets them from the import of `jahia-store-template`. The patch
+  `META-INF/patches/groovy/01-moduleStatuses.started.groovy` adds the missing ones to each existing store
+  once, and publishes them.
+  `choicelist[forgeStatuses]` (`statuses/ForgeStatusChoiceListInitializer`) offers the statuses of the site
+  of the edited module, and the template set reads them in live. A rename of a status orphans the value of
+  the modules that store it, so an administrator edits the title instead. A new module takes `community`, so
+  each store keeps a status of that name.
 
 ## Published-only rule (JSTORE-SEC-005)
 
@@ -145,6 +156,12 @@ src/main/java/org/jahia/modules/forge/
   visibility/  StoreVisibility — THE published-only rule (no @Component, plain static helper)
   proxy/       MavenProxy — artifact-download servlet (@Component)
   settings/    ForgeSettingsService + ForgeSiteDeletionListener (@Component)
+  statuses/    ForgeStatusChoiceListInitializer (@Component): the choices of the status field, read from the
+               module statuses of the store
+  cache/       EdgeOriginCacheKeyPartGenerator (@Component): the network of the request in the fragment cache key
+  valve/       PublicEdgeGuestValve (@Component): a request through the public CDN is anonymous (SUPPORT-687)
+  migration/   StoreAdministratorPublishMigration + StoreDeveloperRoleMigration (@Component): role permission
+               migrations on upgrade
   security/    securityUpdates.json feed (SecurityFeed, LiveChangeDetector) + AdvisoriesLock and its
                per-workspace ACL listeners (@Component): store developers locked out of the advisories folder
                + SecurityFlagInterceptor (@Component, a JCR property interceptor): only the module owner or a
