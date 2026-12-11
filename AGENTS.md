@@ -115,7 +115,9 @@ authenticated users are denied (`GqlAccessDeniedException`). This shapes the API
   `META-INF/patches/groovy/01-moduleStatuses.started.groovy` adds the missing ones to each existing store
   once, and publishes the whole list when it is not live, else only what it creates.
   `choicelist[forgeStatuses]` (`statuses/ForgeStatusChoiceListInitializer`) offers the statuses of the site
-  of the edited module, and the template set reads them in live.
+  of the edited module, and the template set reads them in live. A rename of a status orphans the value of
+  the modules that store it, so an administrator edits the title instead. A new module takes `community`, so
+  each store keeps a status of that name.
 
 ## Published-only rule (JSTORE-SEC-005)
 

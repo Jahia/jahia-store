@@ -7,6 +7,8 @@ import org.jahia.services.content.JCRSessionWrapper;
 import org.jahia.services.content.JCRTemplate;
 import org.jahia.services.content.decorator.JCRSiteNode;
 import org.jahia.services.content.nodetypes.initializers.ChoiceListValue;
+import org.apache.jackrabbit.core.fs.FileSystem;
+import org.jahia.services.sites.JahiaSitesService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -30,6 +32,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -39,7 +42,9 @@ import static org.mockito.Mockito.when;
  */
 class ForgeStatusChoiceListInitializerTest {
 
-    private static final String ROOT = "/sites/store/contents/module-statuses";
+    private static final String STORE = JahiaSitesService.SITES_JCR_PATH + FileSystem.SEPARATOR + "store";
+    private static final String OTHER = JahiaSitesService.SITES_JCR_PATH + FileSystem.SEPARATOR + "other";
+    private static final String ROOT = STORE + FileSystem.SEPARATOR + ForgeStatusChoiceListInitializer.LIST_PATH;
 
     private JCRTemplate jcrTemplate;
     private JCRSessionWrapper session;
@@ -55,7 +60,7 @@ class ForgeStatusChoiceListInitializerTest {
                 .thenAnswer(inv -> inv.<JCRCallback<?>>getArgument(3).doInJCR(session));
         when(session.nodeExists(ROOT)).thenReturn(true);
         when(session.getNode(ROOT)).thenReturn(root);
-        parent = inSite("/sites/store");
+        parent = inSite(STORE);
     }
 
     @Test
@@ -91,6 +96,19 @@ class ForgeStatusChoiceListInitializerTest {
     }
 
     @Test
+    @DisplayName("labels a status with its name when no language has a title, English included")
+    void noTitle() throws Exception {
+        JCRNodeWrapper reviewed = status("community-reviewed", "community-reviewed");
+        Node english = mock(Node.class);
+        when(reviewed.hasI18N(Locale.ENGLISH)).thenReturn(true);
+        when(reviewed.getI18N(Locale.ENGLISH)).thenReturn(english);
+        when(english.hasProperty("jcr:title")).thenReturn(false);
+        children(reviewed, status("labs", "labs"));
+
+        assertThat(choices()).extracting(ChoiceListValue::getDisplayName).containsExactly("community-reviewed", "labs");
+    }
+
+    @Test
     @DisplayName("labels a status with its name when its English title cannot be read, and keeps the other statuses")
     void unreadableTitle() throws Exception {
         JCRNodeWrapper reviewed = status("community-reviewed", "community-reviewed");
@@ -119,6 +137,33 @@ class ForgeStatusChoiceListInitializerTest {
     }
 
     @Test
+    @DisplayName("tells a missing status list from an empty one, so the warning names what to create")
+    void missingList() throws RepositoryException {
+        when(session.nodeExists(ROOT)).thenReturn(false);
+        assertThat(ForgeStatusChoiceListInitializer.statuses(session, ROOT)).isNull();
+
+        when(session.nodeExists(ROOT)).thenReturn(true);
+        children();
+        assertThat(ForgeStatusChoiceListInitializer.statuses(session, ROOT)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("warns once per store with no status, and again once that store had statuses")
+    void warnsOncePerStore() throws RepositoryException {
+        ForgeStatusChoiceListInitializer initializer = new ForgeStatusChoiceListInitializer(jcrTemplate);
+        String otherList = OTHER + FileSystem.SEPARATOR + ForgeStatusChoiceListInitializer.LIST_PATH;
+        assertThat(initializer.warnOnce(ROOT)).isTrue();
+        assertThat(initializer.warnOnce(ROOT)).isFalse();
+        assertThat(initializer.warnOnce(otherList)).isTrue();
+
+        children(status("community", "Community"));
+        initializer.getChoiceListValues(null, null, Collections.emptyList(), Locale.FRENCH,
+                Collections.singletonMap("contextParent", parent));
+        assertThat(initializer.warnOnce(ROOT)).isTrue();
+        assertThat(initializer.warnOnce(otherList)).isFalse();
+    }
+
+    @Test
     @DisplayName("keeps the choices it received, and does not throw, when the statuses cannot be read")
     void readFails() throws Exception {
         when(session.getNode(ROOT)).thenThrow(new RepositoryException("no access"));
@@ -130,7 +175,7 @@ class ForgeStatusChoiceListInitializerTest {
     @Test
     @DisplayName("reads the store of the edited module before the store of its parent")
     void editedNodeFirst() throws Exception {
-        JCRNodeWrapper edited = inSite("/sites/other");
+        JCRNodeWrapper edited = inSite(OTHER);
         JCRSessionWrapper other = mock(JCRSessionWrapper.class);
         when(jcrTemplate.doExecuteWithSystemSessionAsUser(isNull(), eq("default"), eq(Locale.FRENCH), any()))
                 .thenAnswer(inv -> inv.<JCRCallback<?>>getArgument(3).doInJCR(other));
@@ -139,7 +184,7 @@ class ForgeStatusChoiceListInitializerTest {
         context.put("contextParent", parent);
         new ForgeStatusChoiceListInitializer(jcrTemplate)
                 .getChoiceListValues(null, null, Collections.emptyList(), Locale.FRENCH, context);
-        verify(other).nodeExists("/sites/other/contents/module-statuses");
+        verify(other).nodeExists(OTHER + FileSystem.SEPARATOR + ForgeStatusChoiceListInitializer.LIST_PATH);
     }
 
     @Test
@@ -149,6 +194,40 @@ class ForgeStatusChoiceListInitializerTest {
         assertThat(new ForgeStatusChoiceListInitializer(jcrTemplate)
                 .getChoiceListValues(null, null, received, Locale.FRENCH, Collections.emptyMap())).isSameAs(received);
         verify(jcrTemplate, never()).doExecuteWithSystemSessionAsUser(any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("keeps the choices it received when the node of the form is in no site")
+    void noSite() throws Exception {
+        JCRNodeWrapper outside = mock(JCRNodeWrapper.class);
+        when(outside.getResolveSite()).thenReturn(null);
+        List<ChoiceListValue> received = Collections.singletonList(new ChoiceListValue("Community", "community"));
+
+        assertThat(new ForgeStatusChoiceListInitializer(jcrTemplate).getChoiceListValues(null, null, received,
+                Locale.FRENCH, Collections.singletonMap("contextParent", outside))).isSameAs(received);
+        verifyNoInteractions(jcrTemplate);
+    }
+
+    @Test
+    @DisplayName("keeps the choices it received, and does not throw, when the site of the node cannot be read")
+    void siteReadFails() throws Exception {
+        JCRNodeWrapper unreadable = mock(JCRNodeWrapper.class);
+        when(unreadable.getResolveSite()).thenThrow(new RepositoryException("no access"));
+        List<ChoiceListValue> received = Collections.singletonList(new ChoiceListValue("Community", "community"));
+
+        assertThat(new ForgeStatusChoiceListInitializer(jcrTemplate).getChoiceListValues(null, null, received,
+                Locale.FRENCH, Collections.singletonMap("contextParent", unreadable))).isSameAs(received);
+        verifyNoInteractions(jcrTemplate);
+    }
+
+    @Test
+    @DisplayName("gives a status no content category, so jContent offers it only in a status list")
+    void statusTypeNotDroppable() throws Exception {
+        final String cnd = new String(Files.readAllBytes(Paths.get("src/main/resources/META-INF/definitions.cnd")),
+                StandardCharsets.UTF_8);
+        int start = cnd.indexOf("[jnt:forgeModuleStatus]");
+        String declaration = cnd.substring(start, cnd.indexOf('\n', start));
+        assertThat(declaration).contains("jmix:editorialContent").doesNotContainPattern("jmix:forge\\b");
     }
 
     private List<ChoiceListValue> choices() {

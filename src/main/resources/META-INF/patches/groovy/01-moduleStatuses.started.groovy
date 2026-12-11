@@ -72,43 +72,51 @@ def writeTexts = { JCRNodeWrapper node, Map texts ->
     }
 }
 
-// Creates the missing statuses of each store with their texts, in one save, and returns what it created per store.
-List<Map> stores
+// Creates the missing statuses of each store with their texts, one save per store, and returns what it created per
+// store. A store that fails logs its manual fix, and the other stores still get their statuses.
+List<Map> stores = []
+int storeCount = 0
 try {
-    stores = jcrTemplate.doExecuteWithSystemSessionAsUser(null, Constants.EDIT_WORKSPACE, null, { JCRSessionWrapper session ->
-        List<Map> result = []
+    jcrTemplate.doExecuteWithSystemSessionAsUser(null, Constants.EDIT_WORKSPACE, null, { JCRSessionWrapper session ->
         JahiaSitesService.getInstance().getSitesNodeList(session).findAll { site ->
             site.hasProperty('j:templatesSet') && site.getProperty('j:templatesSet').string == templateSet
         }.each { site ->
-            def contents = site.getNode('contents')
-            Map store = [path: contents.path + FileSystem.SEPARATOR + listName, ids: [], names: []]
-            def list = contents.hasNode(listName) ? contents.getNode(listName) : null
-            if (list == null) {
-                list = contents.addNode(listName, 'jnt:forgeModuleStatusList')
-                writeTexts(list, [title: listTitle])
-                store.ids << list.identifier
-            }
-            statuses.each { status ->
-                if (!list.hasNode(status.name)) {
-                    def node = list.addNode(status.name, 'jnt:forgeModuleStatus')
-                    writeTexts(node, status)
-                    store.ids << node.identifier
-                    store.names << status.name
+            storeCount++
+            try {
+                def contents = site.getNode('contents')
+                Map store = [path: contents.path + FileSystem.SEPARATOR + listName, ids: [], names: []]
+                def list = contents.hasNode(listName) ? contents.getNode(listName) : null
+                if (list == null) {
+                    list = contents.addNode(listName, 'jnt:forgeModuleStatusList')
+                    writeTexts(list, [title: listTitle])
+                    store.ids << list.identifier
                 }
+                statuses.each { status ->
+                    if (!list.hasNode(status.name)) {
+                        def node = list.addNode(status.name, 'jnt:forgeModuleStatus')
+                        writeTexts(node, status)
+                        store.ids << node.identifier
+                        store.names << status.name
+                    }
+                }
+                store.listId = list.identifier
+                session.save()
+                stores << store
+            } catch (Exception e) {
+                session.refresh(false)
+                log.error('Cannot create the module statuses of the store {}. Jahia does not run this patch again: in '
+                        + 'jContent, create in its contents/{} a "Module status" named {}, and publish them', site.path,
+                        listName, statuses*.name.join(', '), e)
             }
-            store.listId = list.identifier
-            result << store
         }
-        session.save()
-        return result
-    } as JCRCallback<List>)
+        return null
+    } as JCRCallback<Object>)
 } catch (Exception e) {
-    log.error('Cannot create the module statuses of the stores. Jahia does not run this patch again: in jContent, '
-            + 'create in contents/{} of each store a "Module status" named {}, and publish them', listName,
-            statuses*.name.join(', '), e)
+    log.error('Cannot list the stores. Jahia does not run this patch again: in jContent, create in contents/{} of each '
+            + 'store a "Module status" named {}, and publish them', listName, statuses*.name.join(', '), e)
     throw e
 }
-if (stores.isEmpty()) {
+if (storeCount == 0) {
     log.info('No site uses the template set {}: no module status to create', templateSet)
     return
 }

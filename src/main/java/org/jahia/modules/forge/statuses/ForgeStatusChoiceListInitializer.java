@@ -19,7 +19,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Offers the module statuses of a store in the {@code status} field of {@code jmix:forgeElement}: one choice per
@@ -43,7 +44,8 @@ public class ForgeStatusChoiceListInitializer implements ModuleChoiceListInitial
     private static final Logger LOGGER = LoggerFactory.getLogger(ForgeStatusChoiceListInitializer.class);
 
     private final JCRTemplate jcrTemplate;
-    private final AtomicBoolean missingLogged = new AtomicBoolean();
+    /** The status lists that the log named as missing or empty, so each store gets one warning until it has statuses. */
+    private final Set<String> warned = ConcurrentHashMap.newKeySet();
     private String key = KEY;
 
     public ForgeStatusChoiceListInitializer() {
@@ -76,9 +78,17 @@ public class ForgeStatusChoiceListInitializer implements ModuleChoiceListInitial
         try {
             List<ChoiceListValue> choices = template().doExecuteWithSystemSessionAsUser(null,
                     Constants.EDIT_WORKSPACE, locale, session -> statuses(session, listPath));
+            if (choices == null) {
+                if (warnOnce(listPath)) {
+                    LOGGER.warn("No list of module statuses at {}: the status field offers no choice. In jContent, create "
+                            + "a \"Module statuses\" list named module-statuses in the contents folder of the site, then "
+                            + "one \"Module status\" per value that the modules store, such as community", listPath);
+                }
+                return new ArrayList<>();
+            }
             if (!choices.isEmpty()) {
-                missingLogged.set(false);
-            } else if (missingLogged.compareAndSet(false, true)) {
+                warned.remove(listPath);
+            } else if (warnOnce(listPath)) {
                 LOGGER.warn("No module status under {}: the status field offers no choice. In jContent, create one "
                         + "\"Module status\" there per value that the modules store, such as community", listPath);
             }
@@ -87,6 +97,14 @@ public class ForgeStatusChoiceListInitializer implements ModuleChoiceListInitial
             LOGGER.warn("Cannot read the module statuses under {}: the status field offers no new choice", listPath, e);
             return values;
         }
+    }
+
+    /**
+     * @param listPath the status list of a store
+     * @return true the first time since that store last had statuses, so the warning is logged once per store
+     */
+    boolean warnOnce(String listPath) {
+        return warned.add(listPath);
     }
 
     /**
@@ -114,14 +132,14 @@ public class ForgeStatusChoiceListInitializer implements ModuleChoiceListInitial
     /**
      * @param session  a session in the editing language
      * @param listPath the list of the module statuses of a store
-     * @return one choice per status, in order; none when the list is missing
+     * @return one choice per status, in order; null when the list is missing
      * @throws RepositoryException when a status cannot be read
      */
     static List<ChoiceListValue> statuses(JCRSessionWrapper session, String listPath) throws RepositoryException {
-        List<ChoiceListValue> choices = new ArrayList<>();
         if (!session.nodeExists(listPath)) {
-            return choices;
+            return null;
         }
+        List<ChoiceListValue> choices = new ArrayList<>();
         for (JCRNodeWrapper status : session.getNode(listPath).getNodes()) {
             if (status.isNodeType(STATUS)) {
                 choices.add(new ChoiceListValue(label(status), status.getName()));

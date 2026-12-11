@@ -8,9 +8,9 @@
   holds a title, a short definition and a rich-text definition. A store keeps its statuses, in order, in
   *contents/module-statuses* (`jnt:forgeModuleStatusList`). An administrator edits, translates, reorders
   or adds a status in jContent, and publishes it, with no new release of the module.
-- **Community (reviewed) status.** On install or upgrade, the module adds the statuses Community,
-  Community (reviewed), Labs, Supported and Legacy, in English and French, to each store that has none of
-  them, and publishes them. It never changes a status that exists. A module or package can take the new
+- **Community (reviewed) status.** On install or upgrade, the module gives each store the statuses
+  Community, Community (reviewed), Labs, Supported and Legacy, in English and French. It adds each of these
+  statuses that a store lacks, and publishes it. It never changes a status that exists. A module or package can take the new
   status `community-reviewed`.
 - The status field of a module or package in jContent offers the statuses of its store, labeled by their
   titles. A module keeps its stored status value, which is the name of a status.
@@ -26,6 +26,11 @@
 ### What to do
 
 - Deploy with `jahia-store-template` 5.2.0, which reads the statuses of the store.
+- To change the label of a status, edit its title, and never rename it: its name is the value that the
+  modules store.
+- Keep the status `community` in each store, because a new module takes it.
+- Publish a new status before a module takes it. Until then, the storefront shows its name instead of its
+  title.
 
 ## 5.2.0 (2026-11-18)
 

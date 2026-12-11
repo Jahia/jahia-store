@@ -63,6 +63,8 @@ describe('Module statuses of a store', () => {
     const getStatusFieldChoices: DocumentNode = require('graphql-tag/loader!../fixtures/graphql/query/getStatusFieldChoices.graphql');
     const setPropertyInWorkspace: DocumentNode = require('graphql-tag/loader!../fixtures/graphql/mutation/setPropertyInWorkspace.graphql');
     const deleteNodeInWorkspace: DocumentNode = require('graphql-tag/loader!../fixtures/graphql/mutation/deleteNodeInWorkspace.graphql');
+    const addNodeInWorkspace: DocumentNode = require('graphql-tag/loader!../fixtures/graphql/mutation/addNodeInWorkspace.graphql');
+    const getCreatableTypes: DocumentNode = require('graphql-tag/loader!../fixtures/graphql/query/getCreatableTypes.graphql');
     const siteKey = 'statusstore';
     const listPath = `/sites/${siteKey}/contents/module-statuses`;
     const statuses = ['community', 'community-reviewed', 'labs', 'supported', 'legacy'];
@@ -129,6 +131,18 @@ describe('Module statuses of a store', () => {
             });
     });
 
+    it('offers the status list in the contents folder of the store, and a status only in that list', () => {
+        type Group = {name: string; children: {name: string}[]};
+        const offered = (path: string): Cypress.Chainable<string[]> =>
+            cy.apollo({query: getCreatableTypes, variables: {path}}).its('data.forms.contentTypesAsTree')
+                .then((groups: Group[]) => groups.flatMap(g => [g.name, ...g.children.map(c => c.name)]));
+        offered(`/sites/${siteKey}/contents`).should((types: string[]) => {
+            expect(types).to.include('jnt:forgeModuleStatusList');
+            expect(types).to.not.include('jnt:forgeModuleStatus');
+        });
+        offered(listPath).should((types: string[]) => expect(types).to.deep.equal(['jnt:forgeModuleStatus']));
+    });
+
     describe('in the jContent status field of a new module of the store', () => {
         const english = ['Community', 'Community (reviewed)', 'Labs', 'Supported', 'Legacy'];
         // The import seeds the English titles in French too, so one French title differs here. German has no title.
@@ -157,6 +171,10 @@ describe('Module statuses of a store', () => {
     });
 
     describe('when the patch runs on a store with no status list, as on an upgrade', () => {
+        const brokenKey = 'statusbroken';
+        const brokenContents = `/sites/${brokenKey}/contents`;
+        let patchResult: string;
+
         before(() => {
             ['LIVE', 'EDIT'].forEach(workspace =>
                 cy.apollo({mutation: deleteNodeInWorkspace, variables: {workspace, pathOrId: listPath}}));
@@ -165,7 +183,36 @@ describe('Module statuses of a store', () => {
             ['EDIT', 'LIVE'].forEach(workspace =>
                 cy.apollo({query: getModuleStatuses, variables: {listPath, workspace, language: 'en'}})
                     .its('data.jcr.nodeByPath').should('not.exist'));
-            runPatch();
+            // A second store whose module-statuses is a text, which takes no status, so the patch fails on it alone.
+            try {
+                deleteSite(brokenKey);
+            } catch {
+                // ignore
+            }
+
+            createSite(brokenKey, {languages: 'en', templateSet: 'jahia-store-template', serverName: 'statusbroken.local', locale: 'en'});
+            cy.apollo({mutation: deleteNodeInWorkspace, variables: {workspace: 'EDIT', pathOrId: `${brokenContents}/module-statuses`}});
+            cy.apollo({
+                mutation: addNodeInWorkspace,
+                variables: {workspace: 'EDIT', parentPath: brokenContents, name: 'module-statuses', primaryNodeType: 'jnt:text'}
+            });
+            cy.executeGroovy('groovy/runModuleStatusPatch.groovy', {}).then(result => {
+                patchResult = typeof result === 'string' ? result : JSON.stringify(result);
+            });
+        });
+
+        after(() => {
+            deleteSite(brokenKey);
+        });
+
+        it('logs the manual fix of the store that it cannot change, and of no other store', () => {
+            expect(patchResult).to.match(/^PATCH_ERROR=Cannot create the module statuses of the store \/sites\/statusbroken\. /);
+            expect(patchResult).to.not.contain(' | ');
+        });
+
+        it('adds no status list to a site on another template set', () => {
+            cy.apollo({query: getModuleStatuses, variables: {listPath: '/sites/systemsite/contents/module-statuses', workspace: 'EDIT', language: 'en'}})
+                .its('data.jcr.nodeByPath').should('not.exist');
         });
 
         it('creates and publishes the statuses of the store, with their texts', () => {
@@ -192,9 +239,13 @@ describe('Module statuses of a store', () => {
             setTitle('community', 'Community', 'en');
         });
 
-        it('keeps the title that an administrator edited', () => {
+        it('keeps the title that an administrator edited, and leaves that unpublished edit out of live', () => {
             statusesIn('EDIT').should((nodes: Status[]) => {
                 expect(nodes.find(n => n.name === 'community').displayName).to.equal('Community (edited)');
+            });
+            // The patch publishes only the status it created, so live keeps the title of the last publication.
+            statusesIn('LIVE').should((nodes: Status[]) => {
+                expect(nodes.find(n => n.name === 'community').displayName).to.equal('Community');
             });
         });
 
