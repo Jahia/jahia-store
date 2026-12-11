@@ -79,10 +79,9 @@ describe('Module statuses of a store', () => {
             mutation: setPropertyInWorkspace,
             variables: {workspace: 'EDIT', pathOrId: `${listPath}/${status}`, name: 'jcr:title', value, language}
         });
-    const runPatch = () =>
-        cy.executeGroovy('groovy/runModuleStatusPatch.groovy', {}).then(result => {
-            expect(typeof result === 'string' ? result : JSON.stringify(result)).to.equal('RAN');
-        });
+    const runPatch = (): Cypress.Chainable<string> =>
+        cy.executeGroovy('groovy/runModuleStatusPatch.groovy', {})
+            .then(result => (typeof result === 'string' ? result : JSON.stringify(result)));
 
     before(() => {
         cy.login();
@@ -205,8 +204,8 @@ describe('Module statuses of a store', () => {
             publishAndWaitJobEnding(`/sites/${laterKey}`, ['en']);
             ['LIVE', 'EDIT'].forEach(workspace =>
                 cy.apollo({mutation: deleteNodeInWorkspace, variables: {workspace, pathOrId: laterList}}));
-            cy.executeGroovy('groovy/runModuleStatusPatch.groovy', {}).then(result => {
-                patchResult = typeof result === 'string' ? result : JSON.stringify(result);
+            runPatch().then(result => {
+                patchResult = result;
             });
         });
 
@@ -250,7 +249,7 @@ describe('Module statuses of a store', () => {
                 cy.apollo({mutation: deleteNodeInWorkspace, variables: {workspace, pathOrId: `${listPath}/legacy`}}));
             ['EDIT', 'LIVE'].forEach(workspace =>
                 statusesIn(workspace).should((nodes: Status[]) => expect(nodes.map(n => n.name)).to.not.include('legacy')));
-            runPatch();
+            runPatch().should('equal', 'RAN');
         });
 
         after(() => {

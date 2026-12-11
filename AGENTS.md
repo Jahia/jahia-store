@@ -113,7 +113,7 @@ authenticated users are denied (`GqlAccessDeniedException`). This shapes the API
   `status` stores, its title the label, `summary` the tooltip and `definition` the rich text of the status
   page. A new store gets them from the import of `jahia-store-template`. The patch
   `META-INF/patches/groovy/01-moduleStatuses.started.groovy` adds the missing ones to each existing store
-  once, and publishes the whole list when it is not live, else only what it creates.
+  once, and publishes them.
   `choicelist[forgeStatuses]` (`statuses/ForgeStatusChoiceListInitializer`) offers the statuses of the site
   of the edited module, and the template set reads them in live. A rename of a status orphans the value of
   the modules that store it, so an administrator edits the title instead. A new module takes `community`, so

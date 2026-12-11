@@ -14,6 +14,7 @@ import {createSite, deleteSite, publishAndWaitJobEnding, setNodeProperty, upload
  * Requires the JS build of jahia-store-template (provides the forge views/templates).
  */
 describe('Storefront read views (JS module)', () => {
+    const supportedSummary = 'Officially supported by Jahia. The support team helps you with any issue.';
     const siteKey = 'storefront';
     const contents = `/sites/${siteKey}/contents`;
     const repo = `${contents}/modules-repository`;
@@ -369,7 +370,7 @@ describe('Storefront read views (JS module)', () => {
         cy.visit(detailRender);
         cy.get('[data-detail] > header [data-status]', {timeout: 20000})
             .should('contain.text', 'Supported')
-            .and('have.attr', 'data-tooltip', 'Officially supported by Jahia. The support team helps you with any issue.');
+            .and('have.attr', 'data-tooltip', supportedSummary);
         // Only the badge of a reviewed module carries a medal.
         cy.get('[data-detail] > header [data-status]').find('svg').should('not.exist');
         cy.get('[data-detail] > header [data-status]')
@@ -377,7 +378,7 @@ describe('Storefront read views (JS module)', () => {
             .and('include', '/home/module-statuses.html#status-supported');
         // Assistive tech reads the same definition as the description of the badge.
         cy.get('[data-detail] > header [data-status]').should('have.attr', 'aria-describedby', 'detail-status-summary');
-        cy.get('#detail-status-summary').should('have.text', 'Officially supported by Jahia. The support team helps you with any issue.');
+        cy.get('#detail-status-summary').should('have.text', supportedSummary);
         // The tooltip is the ::after of the badge, hidden until a hover or a keyboard focus.
         cy.get('[data-detail] > header [data-status]').then($badge => {
             const after = ($badge[0].ownerDocument.defaultView as Window).getComputedStyle($badge[0], '::after');
@@ -416,7 +417,7 @@ describe('Storefront read views (JS module)', () => {
             cy.get('[data-detail] > header [data-status]', {timeout: 20000})
                 .should('match', 'span')
                 .and('have.attr', 'tabindex', '0')
-                .and('have.attr', 'data-tooltip', 'Officially supported by Jahia. The support team helps you with any issue.');
+                .and('have.attr', 'data-tooltip', supportedSummary);
             cy.visit(homeRender);
             cy.get('[data-forge-filter] input[name="status"]', {timeout: 20000}).should('have.length.greaterThan', 0);
             cy.get('[data-forge-filter] [data-status-guide-link]').should('not.exist');
@@ -429,7 +430,7 @@ describe('Storefront read views (JS module)', () => {
         const seeded: Version = {
             texts: {
                 'jcr:title': 'Supported',
-                summary: 'Officially supported by Jahia. The support team helps you with any issue.',
+                summary: supportedSummary,
                 definition: '<p>Built by the Jahia engineering team and officially supported by Jahia. If you have an issue with the module, the Jahia support team helps you.</p>'
             },
             shown: 'Built by the Jahia engineering team',

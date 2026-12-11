@@ -111,8 +111,11 @@ public class ForgeStatusChoiceListInitializer implements ModuleChoiceListInitial
      *         no site
      */
     static String listPath(Map<String, Object> context) {
-        Object node = context == null ? null : context.get("contextNode");
-        if (!(node instanceof JCRNodeWrapper) && context != null) {
+        if (context == null) {
+            return null;
+        }
+        Object node = context.get("contextNode");
+        if (!(node instanceof JCRNodeWrapper)) {
             node = context.get("contextParent");
         }
         if (!(node instanceof JCRNodeWrapper)) {
