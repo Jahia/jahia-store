@@ -12,6 +12,7 @@ import org.jahia.services.sites.JahiaSitesService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.slf4j.Logger;
 
 import javax.jcr.Node;
 import javax.jcr.Property;
@@ -30,8 +31,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -148,19 +151,26 @@ class ForgeStatusChoiceListInitializerTest {
     }
 
     @Test
-    @DisplayName("warns once per store with no status, and again once that store had statuses")
+    @DisplayName("warns once per store whose list is missing or empty, and again once that store had statuses")
     void warnsOncePerStore() throws RepositoryException {
-        ForgeStatusChoiceListInitializer initializer = new ForgeStatusChoiceListInitializer(jcrTemplate);
+        Logger logger = mock(Logger.class);
+        ForgeStatusChoiceListInitializer initializer = new ForgeStatusChoiceListInitializer(jcrTemplate, logger);
+        JCRNodeWrapper inOther = inSite(OTHER);
         String otherList = OTHER + FileSystem.SEPARATOR + ForgeStatusChoiceListInitializer.LIST_PATH;
-        assertThat(initializer.warnOnce(ROOT)).isTrue();
-        assertThat(initializer.warnOnce(ROOT)).isFalse();
-        assertThat(initializer.warnOnce(otherList)).isTrue();
+        children();
+
+        for (int i = 0; i < 2; i++) {
+            open(initializer, parent);
+            open(initializer, inOther);
+        }
+        verify(logger, times(1)).warn(startsWith("No module status under"), eq(ROOT));
+        verify(logger, times(1)).warn(startsWith("No list of module statuses at"), eq(otherList));
 
         children(status("community", "Community"));
-        initializer.getChoiceListValues(null, null, Collections.emptyList(), Locale.FRENCH,
-                Collections.singletonMap("contextParent", parent));
-        assertThat(initializer.warnOnce(ROOT)).isTrue();
-        assertThat(initializer.warnOnce(otherList)).isFalse();
+        open(initializer, parent);
+        children();
+        open(initializer, parent);
+        verify(logger, times(2)).warn(startsWith("No module status under"), eq(ROOT));
     }
 
     @Test
@@ -226,8 +236,13 @@ class ForgeStatusChoiceListInitializerTest {
         final String cnd = new String(Files.readAllBytes(Paths.get("src/main/resources/META-INF/definitions.cnd")),
                 StandardCharsets.UTF_8);
         int start = cnd.indexOf("[jnt:forgeModuleStatus]");
-        String declaration = cnd.substring(start, cnd.indexOf('\n', start));
-        assertThat(declaration).contains("jmix:editorialContent").doesNotContainPattern("jmix:forge\\b");
+        assertThat(cnd.substring(start, cnd.indexOf('\n', start)))
+                .isEqualTo("[jnt:forgeModuleStatus] > jnt:content, mix:title, jmix:editorialContent");
+    }
+
+    private static void open(ForgeStatusChoiceListInitializer initializer, JCRNodeWrapper node) {
+        initializer.getChoiceListValues(null, null, Collections.emptyList(), Locale.FRENCH,
+                Collections.singletonMap("contextParent", node));
     }
 
     private List<ChoiceListValue> choices() {

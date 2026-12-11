@@ -72,8 +72,8 @@ def writeTexts = { JCRNodeWrapper node, Map texts ->
     }
 }
 
-// Creates the missing statuses of each store with their texts, one save per store, and returns what it created per
-// store. A store that fails logs its manual fix, and the other stores still get their statuses.
+// Creates the missing statuses of each store with their texts, one save per store, and collects in stores what it
+// created per store. A store that fails logs its manual fix, and the other stores still get their statuses.
 List<Map> stores = []
 int storeCount = 0
 try {
@@ -103,17 +103,19 @@ try {
                 session.save()
                 stores << store
             } catch (Exception e) {
-                session.refresh(false)
                 log.error('Cannot create the module statuses of the store {}. Jahia does not run this patch again: in '
                         + 'jContent, create in its contents/{} a "Module status" named {}, and publish them', site.path,
                         listName, statuses*.name.join(', '), e)
+                // The next stores save in this session, so the refresh discards the changes of the failed store.
+                session.refresh(false)
             }
         }
         return null
     } as JCRCallback<Object>)
 } catch (Exception e) {
-    log.error('Cannot list the stores. Jahia does not run this patch again: in jContent, create in contents/{} of each '
-            + 'store a "Module status" named {}, and publish them', listName, statuses*.name.join(', '), e)
+    log.error('Cannot create the module statuses of the stores. Jahia does not run this patch again: in jContent, '
+            + 'create in contents/{} of each store a "Module status" named {}, and publish them', listName,
+            statuses*.name.join(', '), e)
     throw e
 }
 if (storeCount == 0) {
