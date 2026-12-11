@@ -89,6 +89,8 @@ class MavenProxyTransferLimitsTest {
     private final AtomicInteger requestsSeen = new AtomicInteger();
     private final CountDownLatch requestArrived = new CountDownLatch(1);
     private final CountDownLatch connectionDropped = new CountDownLatch(1);
+    /** Released at teardown: a slow upstream stops dripping as soon as its test ends. */
+    private final CountDownLatch upstreamStopped = new CountDownLatch(1);
     private final byte[] fastBody = new byte[CAP - 1];
 
     private volatile Upstream upstream = Upstream.FAST;
@@ -119,6 +121,7 @@ class MavenProxyTransferLimitsTest {
 
     @AfterEach
     void stopUpstream() throws IOException {
+        upstreamStopped.countDown();
         server.stop(0);
         serverThreads.shutdownNow();
         client.close();
@@ -351,14 +354,14 @@ class MavenProxyTransferLimitsTest {
         }
     }
 
-    /** Announces {@code length} bytes and sends one every 10 ms. */
-    private static void drip(HttpExchange exchange, int status, long length) throws IOException {
+    /** Announces {@code length} bytes and sends one every 10 ms, until the test ends. */
+    private void drip(HttpExchange exchange, int status, long length) throws IOException {
         exchange.sendResponseHeaders(status, length);
         OutputStream out = exchange.getResponseBody();
         for (long i = 0; i < length; i++) {
             out.write('S');
             out.flush();
-            sleep(10);
+            pace(10);
         }
     }
 
@@ -372,9 +375,12 @@ class MavenProxyTransferLimitsTest {
         }
     }
 
-    private static void sleep(long millis) throws IOException {
+    /** Waits {@code millis} between two bytes; ends the drip at once when the test is over. */
+    private void pace(long millis) throws IOException {
         try {
-            Thread.sleep(millis);
+            if (upstreamStopped.await(millis, TimeUnit.MILLISECONDS)) {
+                throw new IOException("the test is over");
+            }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IOException("interrupted", e);

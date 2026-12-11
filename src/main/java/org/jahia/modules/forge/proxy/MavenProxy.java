@@ -211,15 +211,13 @@ public class MavenProxy extends HttpServlet {
             LOGGER.warn("MavenProxy: no connection to the repository was free within {} ms", limits.leaseTimeoutMillis);
             trySendError(response, HttpServletResponse.SC_SERVICE_UNAVAILABLE);
         } catch (TransferLimitException ex) {
-            if (response.isCommitted()) {
-                // Part of the body is sent, so no error page can follow. Fail the response: the
-                // container then drops the connection, and the client cannot take the truncated
-                // artifact as complete.
-                throw new UncheckedIOException(ex);
-            }
             LOGGER.warn("MavenProxy: download stopped: {}", ex.getMessage());
-            response.reset();
-            trySendError(response, ex.status);
+            if (response.isCommitted()) {
+                abortCommittedResponse(ex);
+            } else {
+                response.reset();
+                trySendError(response, ex.status);
+            }
         } catch (RepositoryException ex) {
             LOGGER.error("MavenProxy: repository access failed", ex);
             trySendError(response, HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
@@ -308,6 +306,17 @@ public class MavenProxy extends HttpServlet {
     private TransferLimitException tooLarge() {
         return new TransferLimitException("the artifact is larger than " + limits.maxBytes + " bytes",
                 HttpServletResponse.SC_BAD_GATEWAY);
+    }
+
+    /**
+     * Fails a download whose response is already committed. Part of the body is sent, so no error
+     * page can follow, and returning normally would end a chunked response as if it were complete.
+     * The exception makes the container drop the connection, so the client sees the download
+     * fail. As the response is committed, the container sends nothing about the exception to the
+     * client.
+     */
+    private static void abortCommittedResponse(TransferLimitException ex) {
+        throw new UncheckedIOException(ex);
     }
 
     private static void trySendError(HttpServletResponse response, int code) {
