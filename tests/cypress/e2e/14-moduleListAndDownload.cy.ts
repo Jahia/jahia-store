@@ -294,15 +294,21 @@ describe('Module list JSON + download', () => {
             });
         });
 
-        // Download through the proxy → it streams the artifact from Nexus.
-        cy.login();
-        cy.request({
-            url: `/modules/mavenproxy/${siteKey}/${relPath}`,
-            encoding: 'binary',
-            failOnStatusCode: false
-        }).then(res => {
-            expect(res.status, 'proxy download status').to.equal(200);
-            expect(res.body.length, 'streamed artifact is non-empty').to.be.greaterThan(100);
+        // Download through the proxy → it streams the artifact from Nexus. The proxy copies the
+        // body in a loop bounded in time and size (SEC-1037): it must relay what Nexus serves
+        // byte for byte, with the length Nexus announced. The reference is Nexus's own answer.
+        cy.request({url: `${putRepo}/${relPath}`, auth: {user: nexusUser, pass: nexusPass}, encoding: 'binary'}).then(direct => {
+            cy.login();
+            cy.request({
+                url: `/modules/mavenproxy/${siteKey}/${relPath}`,
+                encoding: 'binary',
+                failOnStatusCode: false
+            }).then(res => {
+                expect(res.status, 'proxy download status').to.equal(200);
+                expect(res.body.length, 'streamed artifact is non-empty').to.be.greaterThan(100);
+                expect(res.body === direct.body, 'relayed byte for byte as Nexus serves it').to.equal(true);
+                expect(res.headers['content-length'], 'announced length').to.equal(direct.headers['content-length']);
+            });
         });
     });
 

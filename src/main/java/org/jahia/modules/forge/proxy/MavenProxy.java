@@ -24,7 +24,11 @@
 package org.jahia.modules.forge.proxy;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.net.URI;
+import java.util.concurrent.TimeUnit;
 import org.apache.commons.lang.StringUtils;
 import org.apache.jackrabbit.core.fs.FileSystem;
 import org.apache.xerces.impl.dv.util.Base64;
@@ -44,10 +48,11 @@ import javax.servlet.Servlet;
 import javax.servlet.http.HttpServlet;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
-import org.apache.commons.io.IOUtils;
 import org.apache.hc.client5.http.classic.methods.HttpGet;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpResponse;
+import org.apache.hc.core5.http.ConnectionRequestTimeoutException;
+import org.apache.hc.core5.http.HttpEntity;
 import org.jahia.services.notification.HttpClientService;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
@@ -67,15 +72,57 @@ public class MavenProxy extends HttpServlet {
     private static final Logger LOGGER = LoggerFactory.getLogger(MavenProxy.class);
     private static final String MODULE_TYPE = "jnt:forgeModule";
     private static final String VERSION_TYPE = "jnt:forgeModuleVersion";
+    private static final int BUFFER_SIZE = 8 * 1024;
+
+    /**
+     * The bounds of one proxied download (SEC-1037). The proxy serves anonymous callers on a public
+     * store, and core's shared HTTP pool lends only 2 connections per upstream host. Without these
+     * bounds, a slow or very large upstream body holds the request thread, and every caller queued
+     * behind it, for as long as the upstream takes.
+     */
+    static final class TransferLimits {
+        static final TransferLimits DEFAULT = new TransferLimits(
+                TimeUnit.SECONDS.toMillis(10), TimeUnit.MINUTES.toMillis(5), 200L * 1024 * 1024);
+
+        /** How long a caller waits for a pooled upstream connection, then gets 503. */
+        final long leaseTimeoutMillis;
+        /** The total time of one download, from the upstream request to the last byte relayed. */
+        final long deadlineMillis;
+        /** The largest body relayed. It is the same as the store's upload limit. */
+        final long maxBytes;
+
+        TransferLimits(long leaseTimeoutMillis, long deadlineMillis, long maxBytes) {
+            this.leaseTimeoutMillis = leaseTimeoutMillis;
+            this.deadlineMillis = deadlineMillis;
+            this.maxBytes = maxBytes;
+        }
+    }
+
+    /** A download stopped by one of the {@link TransferLimits}; {@code status} answers a caller who got no byte yet. */
+    static final class TransferLimitException extends IOException {
+        private static final long serialVersionUID = 1L;
+        private final int status;
+
+        TransferLimitException(String message, int status) {
+            super(message);
+            this.status = status;
+        }
+    }
 
     private final HttpClientService httpClientService;
     private final ForgeSettingsService forgeSettingsService;
+    private final TransferLimits limits;
 
     @Activate
     public MavenProxy(@Reference HttpClientService httpClientService,
                       @Reference ForgeSettingsService forgeSettingsService) {
+        this(httpClientService, forgeSettingsService, TransferLimits.DEFAULT);
+    }
+
+    MavenProxy(HttpClientService httpClientService, ForgeSettingsService forgeSettingsService, TransferLimits limits) {
         this.httpClientService = httpClientService;
         this.forgeSettingsService = forgeSettingsService;
+        this.limits = limits;
     }
 
     @Override
@@ -158,6 +205,13 @@ public class MavenProxy extends HttpServlet {
                 return;
             }
             streamArtifact(resolvedUri, releaseInfo, url, response);
+        } catch (ConnectionRequestTimeoutException ex) {
+            // Every pooled connection to the repository host is busy: answer now, rather than keep
+            // this request thread waiting in the queue (SEC-1037).
+            LOGGER.warn("MavenProxy: no connection to the repository was free within {} ms", limits.leaseTimeoutMillis);
+            trySendError(response, HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+        } catch (TransferLimitException ex) {
+            stopDownload(response, ex);
         } catch (RepositoryException ex) {
             LOGGER.error("MavenProxy: repository access failed", ex);
             trySendError(response, HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
@@ -168,27 +222,106 @@ public class MavenProxy extends HttpServlet {
     }
 
     private void streamArtifact(URI resolvedUri, ModuleReleaseInfo releaseInfo, String url, HttpServletResponse response) throws IOException {
+        final long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(limits.deadlineMillis);
         final CloseableHttpClient httpClient = httpClientService.getHttpClient(url);
         final HttpGet httpMethod = new HttpGet(resolvedUri);
+        // Keep the client's own settings (core's connect and response timeouts) and bound the wait
+        // for a pooled connection, which is 3 minutes by default (SEC-1037).
+        httpMethod.setConfig(httpClientService.getRequestConfigBuilder(httpClient)
+                .setConnectionRequestTimeout(limits.leaseTimeoutMillis, TimeUnit.MILLISECONDS).build());
         httpMethod.addHeader("Authorization", "Basic " + Base64.encode((releaseInfo.getUsername() + ":" + releaseInfo.getPassword()).getBytes()));
         try (final CloseableHttpResponse httpResponse = httpClient.execute(httpMethod)) {
-            if (httpResponse.getCode() != HttpServletResponse.SC_OK) {
-                trySendError(response, httpResponse.getCode());
-                return;
-            }
-            // Force a download and forbid MIME sniffing: the proxy serves anonymous callers and
-            // mirrors the upstream Content-Type, so a compromised/misconfigured Nexus returning
-            // text/html with a script body must not be rendered in the Jahia origin (stored XSS).
-            response.setHeader("Content-Disposition", "attachment");
-            response.setHeader("X-Content-Type-Options", "nosniff");
-            response.setContentType(httpResponse.getEntity().getContentType());
+            boolean bodyRead = false;
             try {
-                IOUtils.copy(httpResponse.getEntity().getContent(), response.getOutputStream());
-            } catch (UnsupportedOperationException ex) {
-                LOGGER.error("MavenProxy: response entity content not readable", ex);
-                trySendError(response, HttpServletResponse.SC_BAD_GATEWAY);
+                bodyRead = relay(httpResponse, response, deadlineNanos);
+            } finally {
+                if (!bodyRead) {
+                    // Closing a response whose body is not read to its end first reads the rest of
+                    // the body, for as long as the upstream takes. Drop the connection instead.
+                    httpMethod.cancel();
+                }
             }
         }
+    }
+
+    /** Relays one upstream answer to the caller; true when its body was read to the end. */
+    private boolean relay(CloseableHttpResponse httpResponse, HttpServletResponse response, long deadlineNanos) throws IOException {
+        if (httpResponse.getCode() != HttpServletResponse.SC_OK) {
+            trySendError(response, httpResponse.getCode());
+            return false;
+        }
+        final HttpEntity entity = httpResponse.getEntity();
+        final long length = entity.getContentLength();
+        if (length > limits.maxBytes) {
+            throw tooLarge();
+        }
+        // Force a download and forbid MIME sniffing: the proxy serves anonymous callers and
+        // mirrors the upstream Content-Type, so a compromised/misconfigured Nexus returning
+        // text/html with a script body must not be rendered in the Jahia origin (stored XSS).
+        response.setHeader("Content-Disposition", "attachment");
+        response.setHeader("X-Content-Type-Options", "nosniff");
+        response.setContentType(entity.getContentType());
+        if (length >= 0) {
+            // With the length announced, a client also sees a download that a limit stopped as incomplete.
+            response.setContentLengthLong(length);
+        }
+        try {
+            copyWithinLimits(entity.getContent(), response.getOutputStream(), deadlineNanos);
+            return true;
+        } catch (UnsupportedOperationException ex) {
+            LOGGER.error("MavenProxy: response entity content not readable", ex);
+            trySendError(response, HttpServletResponse.SC_BAD_GATEWAY);
+            return false;
+        }
+    }
+
+    /**
+     * Copies the upstream body until its end, the byte cap or the deadline. The deadline is checked
+     * after each read, so one stalled read can still last the client's response timeout (60 s in core).
+     */
+    private void copyWithinLimits(InputStream in, OutputStream out, long deadlineNanos) throws IOException {
+        final byte[] buffer = new byte[BUFFER_SIZE];
+        long copied = 0;
+        int read = in.read(buffer);
+        while (read != -1) {
+            copied += read;
+            if (copied > limits.maxBytes) {
+                throw tooLarge();
+            }
+            if (System.nanoTime() - deadlineNanos > 0) {
+                throw new TransferLimitException("the download took longer than " + limits.deadlineMillis + " ms",
+                        HttpServletResponse.SC_GATEWAY_TIMEOUT);
+            }
+            out.write(buffer, 0, read);
+            read = in.read(buffer);
+        }
+    }
+
+    private TransferLimitException tooLarge() {
+        return new TransferLimitException("the artifact is larger than " + limits.maxBytes + " bytes",
+                HttpServletResponse.SC_BAD_GATEWAY);
+    }
+
+    /** Ends a download that a transfer limit stopped: with its error status while nothing is sent yet. */
+    private static void stopDownload(HttpServletResponse response, TransferLimitException ex) {
+        LOGGER.warn("MavenProxy: download stopped: {}", ex.getMessage());
+        if (response.isCommitted()) {
+            abortCommittedResponse(ex);
+        } else {
+            response.reset();
+            trySendError(response, ex.status);
+        }
+    }
+
+    /**
+     * Fails a download whose response is already committed. Part of the body is sent, so no error
+     * page can follow, and returning normally would end a chunked response as if it were complete.
+     * The exception makes the container drop the connection, so the client sees the download
+     * fail. As the response is committed, the container sends nothing about the exception to the
+     * client.
+     */
+    private static void abortCommittedResponse(TransferLimitException ex) {
+        throw new UncheckedIOException(ex);
     }
 
     private static void trySendError(HttpServletResponse response, int code) {

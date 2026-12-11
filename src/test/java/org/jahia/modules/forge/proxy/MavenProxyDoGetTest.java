@@ -1,6 +1,7 @@
 package org.jahia.modules.forge.proxy;
 
 import org.apache.hc.client5.http.classic.methods.HttpGet;
+import org.apache.hc.client5.http.config.RequestConfig;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpResponse;
 import org.apache.hc.core5.http.Header;
@@ -37,6 +38,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Iterator;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -92,6 +94,13 @@ class MavenProxyDoGetTest {
                 sink.write(b);
             }
         };
+    }
+
+    /** The egress client, with the default request configuration core gives it (connect 15 s, response 60 s). */
+    private static void useClient(HttpClientService http, CloseableHttpClient client) {
+        when(http.getHttpClient(anyString())).thenReturn(client);
+        when(http.getRequestConfigBuilder(client)).thenAnswer(inv -> RequestConfig.custom()
+                .setConnectTimeout(15, TimeUnit.SECONDS).setResponseTimeout(60, TimeUnit.SECONDS));
     }
 
     /** Build a MavenProxy with mocked collaborators and a statically-mocked session factory. */
@@ -224,7 +233,7 @@ class MavenProxyDoGetTest {
         CloseableHttpClient client = mock(CloseableHttpClient.class);
         CloseableHttpResponse upstream = mock(CloseableHttpResponse.class);
         HttpEntity entity = mock(HttpEntity.class);
-        when(http.getHttpClient(anyString())).thenReturn(client);
+        useClient(http, client);
         when(client.execute(any(HttpGet.class))).thenReturn(upstream);
         when(upstream.getCode()).thenReturn(200);
         when(upstream.getEntity()).thenReturn(entity);
@@ -250,6 +259,11 @@ class MavenProxyDoGetTest {
         Header auth = issued.getFirstHeader("Authorization");
         assertThat(auth).isNotNull();
         assertThat(auth.getValue()).startsWith("Basic ");
+        // SEC-1037: the request keeps the client's own timeouts and waits at most 10 s for a
+        // pooled connection, instead of the 3-minute default.
+        RequestConfig config = issued.getConfig();
+        assertThat(config.getConnectionRequestTimeout().toMilliseconds()).isEqualTo(TimeUnit.SECONDS.toMillis(10));
+        assertThat(config.getResponseTimeout().toMilliseconds()).isEqualTo(TimeUnit.SECONDS.toMillis(60));
         // Stored-XSS mitigation headers on the response; body streamed through.
         verify(response).setHeader("Content-Disposition", "attachment");
         verify(response).setHeader("X-Content-Type-Options", "nosniff");
@@ -274,7 +288,7 @@ class MavenProxyDoGetTest {
 
         CloseableHttpClient client = mock(CloseableHttpClient.class);
         CloseableHttpResponse upstream = mock(CloseableHttpResponse.class);
-        when(http.getHttpClient(anyString())).thenReturn(client);
+        useClient(http, client);
         when(client.execute(any(HttpGet.class))).thenReturn(upstream);
         when(upstream.getCode()).thenReturn(404);
 
@@ -330,7 +344,7 @@ class MavenProxyDoGetTest {
         CloseableHttpClient client = mock(CloseableHttpClient.class);
         CloseableHttpResponse upstream = mock(CloseableHttpResponse.class);
         HttpEntity entity = mock(HttpEntity.class);
-        when(http.getHttpClient(anyString())).thenReturn(client);
+        useClient(http, client);
         when(client.execute(any(HttpGet.class))).thenReturn(upstream);
         when(upstream.getCode()).thenReturn(200);
         when(upstream.getEntity()).thenReturn(entity);
