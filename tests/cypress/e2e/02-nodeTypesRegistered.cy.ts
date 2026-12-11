@@ -215,7 +215,8 @@ describe('Module statuses of a store', () => {
         });
 
         it('logs the manual fix of the store that it cannot change, and of no other store', () => {
-            expect(patchResult).to.match(/^PATCH_ERROR=Cannot create the module statuses of the store \/sites\/statusbroken\. /);
+            expect(patchResult).to.match(
+                /^PATCH_ERROR=Cannot create the module statuses of the store \/sites\/statusbroken: its contents\/module-statuses is not a "Module statuses" list\. .*rename or delete that node, then create in the contents folder of the store a "Module statuses" list/);
             expect(patchResult).to.not.contain(' | ');
         });
 
@@ -239,6 +240,17 @@ describe('Module statuses of a store', () => {
                     expect(nodes.find(n => n.name === 'labs').summary.value).to.contain('proof of concept');
                 });
             });
+        });
+
+        it('publishes the French texts of the list and of each status that it creates', () => {
+            cy.apollo({query: getModuleStatuses, variables: {listPath, workspace: 'LIVE', language: 'fr'}})
+                .its('data.jcr.nodeByPath')
+                .should((list: {displayName: string; children: {nodes: Status[]}}) => {
+                    expect(list.displayName).to.equal('Statuts des modules');
+                    const nodes = list.children.nodes;
+                    expect(nodes.find(n => n.name === 'labs').summary.value).to.contain('Preuve de concept de Jahia');
+                    expect(nodes.find(n => n.name === 'legacy').definition.value).to.contain('Son dépôt de code est archivé');
+                });
         });
     });
 

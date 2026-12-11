@@ -59,6 +59,9 @@ List<Map> statuses = [
 
 JCRTemplate jcrTemplate = JCRTemplate.getInstance()
 List<String> languages = ['en', 'fr']
+// The manual fix that a failure logs, after "in jContent, ".
+String createList = "create in the contents folder of the store a \"Module statuses\" list named ${listName} if it has none, " +
+        "then in that list a \"Module status\" named ${statuses*.name.join(', ')}, and publish the list"
 
 // Writes the texts of a node in each language, on its translation nodes, so one save holds them all.
 def writeTexts = { JCRNodeWrapper node, Map texts ->
@@ -81,8 +84,7 @@ try {
         }*.path
     } as JCRCallback<List>)
 } catch (Exception e) {
-    log.error('Cannot list the stores. Jahia does not run this patch again: in jContent, create in contents/{} of each '
-            + 'store a "Module status" named {}, and publish them', listName, statuses*.name.join(', '), e)
+    log.error('Cannot list the stores. Jahia does not run this patch again: in jContent, for each store, {}', createList, e)
     throw e
 }
 if (storePaths.isEmpty()) {
@@ -96,7 +98,7 @@ if (storePaths.isEmpty()) {
 List<Map> stores = []
 storePaths.each { String sitePath ->
     try {
-        stores << jcrTemplate.doExecuteWithSystemSessionAsUser(null, Constants.EDIT_WORKSPACE, null, { JCRSessionWrapper session ->
+        Map saved = jcrTemplate.doExecuteWithSystemSessionAsUser(null, Constants.EDIT_WORKSPACE, null, { JCRSessionWrapper session ->
             def contents = session.getNode(sitePath + FileSystem.SEPARATOR + 'contents')
             Map store = [path: contents.path + FileSystem.SEPARATOR + listName, ids: [], names: []]
             def list = contents.hasNode(listName) ? contents.getNode(listName) : null
@@ -104,6 +106,11 @@ storePaths.each { String sitePath ->
                 list = contents.addNode(listName, 'jnt:forgeModuleStatusList')
                 writeTexts(list, [title: listTitle])
                 store.ids << list.identifier
+            } else if (!list.isNodeType('jnt:forgeModuleStatusList')) {
+                log.error('Cannot create the module statuses of the store {}: its contents/{} is not a "Module statuses" '
+                        + 'list. Jahia does not run this patch again: in jContent, rename or delete that node, then {}',
+                        sitePath, listName, createList)
+                return null
             }
             statuses.each { status ->
                 if (!list.hasNode(status.name)) {
@@ -117,11 +124,16 @@ storePaths.each { String sitePath ->
             session.save()
             return store
         } as JCRCallback<Map>)
+        if (saved != null) {
+            stores << saved
+        }
     } catch (Exception e) {
-        log.error('Cannot create the module statuses of the store {}. Jahia does not run this patch again: in '
-                + 'jContent, create in its contents/{} a "Module status" named {}, and publish them', sitePath,
-                listName, statuses*.name.join(', '), e)
+        log.error('Cannot create the module statuses of the store {}. Jahia does not run this patch again: in jContent, {}',
+                sitePath, createList, e)
     }
+}
+if (stores.isEmpty()) {
+    return
 }
 
 // The storefront reads the statuses in the live workspace, so the patch publishes them. The publication reads the
@@ -155,10 +167,17 @@ try {
             log.error('{}, but cannot publish them: publish {} in jContent', done, store.path, e)
         }
     }
+} catch (Exception e) {
+    log.error('Cannot publish the module statuses. Jahia does not run this patch again: publish {} in jContent',
+            stores*.path.join(', '), e)
+    throw e
 } finally {
-    // A thread with no request has no filter that closes the sessions of the publication.
-    if (previousUser == null && sessionFactory.getCurrentUser() != null) {
-        sessionFactory.closeAllSessions()
+    try {
+        // A thread with no request has no filter that closes the sessions of the publication.
+        if (previousUser == null && sessionFactory.getCurrentUser() != null) {
+            sessionFactory.closeAllSessions()
+        }
+    } finally {
+        sessionFactory.setCurrentUser(previousUser)
     }
-    sessionFactory.setCurrentUser(previousUser)
 }

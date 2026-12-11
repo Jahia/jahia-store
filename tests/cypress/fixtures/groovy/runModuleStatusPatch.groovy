@@ -9,7 +9,7 @@ import org.slf4j.helpers.MessageFormatter
 def result
 def logger = LoggerFactory.getLogger('01-moduleStatuses')
 List<String> errors = []
-// The patch catches a failed publication and only logs it, so the fixture keeps each error to report it.
+// The patch logs a store that it cannot change or publish and goes on, so the fixture keeps each error to report it.
 def patchLog = new Expando(
         info: { String message, Object... args -> logger.info(message, args) },
         error: { String message, Object... args ->

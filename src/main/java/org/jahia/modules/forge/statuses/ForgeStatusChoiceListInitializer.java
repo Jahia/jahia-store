@@ -108,7 +108,7 @@ public class ForgeStatusChoiceListInitializer implements ModuleChoiceListInitial
     /**
      * @param context the context of the jContent form: the edited node, or its parent on creation
      * @return the path of the list of the module statuses of the site of that node; null when there is no node or
-     *         no site
+     *         no site, or when the site cannot be read
      */
     static String listPath(Map<String, Object> context) {
         if (context == null) {

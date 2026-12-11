@@ -134,8 +134,9 @@ class ForgeStatusChoiceListInitializerTest {
     @DisplayName("offers nothing when the store has no status list")
     void noRoot() throws RepositoryException {
         when(session.nodeExists(ROOT)).thenReturn(false);
+        List<ChoiceListValue> received = Collections.singletonList(new ChoiceListValue("Community", "community"));
 
-        assertThat(choices()).isEmpty();
+        assertThat(choices(received)).isEmpty();
         verify(session, never()).getNode(ROOT);
     }
 
