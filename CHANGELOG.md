@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Security
+
+- **SEC-1012: a package upload could write a node outside its own modules list.** A package lists its
+  modules under its version, one node per inner jar, named after the inner jar's `Bundle-SymbolicName`.
+  The upload used that name as a relative path, so a crafted name such as `../../../other/...` placed the
+  node anywhere the uploader can write, including in another developer's package. The upload now refuses
+  a package whose inner modules do not all have a plain OSGi symbolic name (letters, digits, `_`, `-`,
+  separated by dots), and a `Jahia-Package-Version` that is not a plain version token, before it writes
+  any node. It answers with the "missing manifest attribute" error and logs the refused name.
+
+  **Who is impacted:** stores where people who are not administrators can upload packages.
+
+  **What to do:** nothing. A package built by the Jahia tools already uses plain symbolic names.
+
 ## 5.2.0 (2026-11-18)
 
 > **For administrators: the `store-administrator` role now has Jahia's `publish` permission.** Store

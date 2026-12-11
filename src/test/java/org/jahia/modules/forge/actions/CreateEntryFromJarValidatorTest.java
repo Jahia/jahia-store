@@ -57,6 +57,44 @@ class CreateEntryFromJarValidatorTest {
         assertThat(CreateEntryFromJar.isSafePackageName(null)).isFalse();
     }
 
+    // --- isSafeSymbolicName / isSafePackageVersion (SEC-1012) ------------------------------------
+
+    @ParameterizedTest
+    @ValueSource(strings = {"org.jahia.modules.foo", "my-module", "cy_pkg_module", "a1"})
+    @DisplayName("isSafeSymbolicName accepts OSGi bundle symbolic names")
+    void isSafeSymbolicName_accepts(String value) {
+        assertThat(CreateEntryFromJar.isSafeSymbolicName(value)).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"../../../../escL4", "..", ".", "a..b", ".a", "a.", "a/b", "a\\b", "jcr:content",
+            "a;singleton:=true", "a b", "", "   "})
+    @DisplayName("isSafeSymbolicName rejects names that would leave or break the package's modules list")
+    void isSafeSymbolicName_rejects(String value) {
+        assertThat(CreateEntryFromJar.isSafeSymbolicName(value)).isFalse();
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @DisplayName("isSafeSymbolicName rejects a missing Bundle-SymbolicName")
+    void isSafeSymbolicName_rejects_null(String value) {
+        assertThat(CreateEntryFromJar.isSafeSymbolicName(value)).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"1.0.0/../../x", "1.0\\x", "1.0 0", ""})
+    @NullSource
+    @DisplayName("isSafePackageVersion rejects a Jahia-Package-Version that would traverse the version node name")
+    void isSafePackageVersion_rejects(String value) {
+        assertThat(CreateEntryFromJar.isSafePackageVersion(value)).isFalse();
+    }
+
+    @Test
+    @DisplayName("isSafePackageVersion accepts a plain version")
+    void isSafePackageVersion_accepts() {
+        assertThat(CreateEntryFromJar.isSafePackageVersion("1.0.0")).isTrue();
+    }
+
     // --- isSafeMavenCoordinate / isSafeRequiredVersion ------------------------------------------
 
     @ParameterizedTest
