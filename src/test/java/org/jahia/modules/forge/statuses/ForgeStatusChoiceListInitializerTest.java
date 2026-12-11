@@ -170,7 +170,9 @@ class ForgeStatusChoiceListInitializerTest {
         open(initializer, parent);
         children();
         open(initializer, parent);
+        open(initializer, inOther);
         verify(logger, times(2)).warn(startsWith("No module status under"), eq(ROOT));
+        verify(logger, times(1)).warn(startsWith("No list of module statuses at"), eq(otherList));
     }
 
     @Test

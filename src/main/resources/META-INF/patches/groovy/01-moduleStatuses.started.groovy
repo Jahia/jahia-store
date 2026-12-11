@@ -72,55 +72,56 @@ def writeTexts = { JCRNodeWrapper node, Map texts ->
     }
 }
 
-// Creates the missing statuses of each store with their texts, one save per store, and collects in stores what it
-// created per store. A store that fails logs its manual fix, and the other stores still get their statuses.
-List<Map> stores = []
-int storeCount = 0
+// Lists the stores, the sites on the template set.
+List<String> storePaths
 try {
-    jcrTemplate.doExecuteWithSystemSessionAsUser(null, Constants.EDIT_WORKSPACE, null, { JCRSessionWrapper session ->
+    storePaths = jcrTemplate.doExecuteWithSystemSessionAsUser(null, Constants.EDIT_WORKSPACE, null, { JCRSessionWrapper session ->
         JahiaSitesService.getInstance().getSitesNodeList(session).findAll { site ->
             site.hasProperty('j:templatesSet') && site.getProperty('j:templatesSet').string == templateSet
-        }.each { site ->
-            storeCount++
-            try {
-                def contents = site.getNode('contents')
-                Map store = [path: contents.path + FileSystem.SEPARATOR + listName, ids: [], names: []]
-                def list = contents.hasNode(listName) ? contents.getNode(listName) : null
-                if (list == null) {
-                    list = contents.addNode(listName, 'jnt:forgeModuleStatusList')
-                    writeTexts(list, [title: listTitle])
-                    store.ids << list.identifier
-                }
-                statuses.each { status ->
-                    if (!list.hasNode(status.name)) {
-                        def node = list.addNode(status.name, 'jnt:forgeModuleStatus')
-                        writeTexts(node, status)
-                        store.ids << node.identifier
-                        store.names << status.name
-                    }
-                }
-                store.listId = list.identifier
-                session.save()
-                stores << store
-            } catch (Exception e) {
-                log.error('Cannot create the module statuses of the store {}. Jahia does not run this patch again: in '
-                        + 'jContent, create in its contents/{} a "Module status" named {}, and publish them', site.path,
-                        listName, statuses*.name.join(', '), e)
-                // The next stores save in this session, so the refresh discards the changes of the failed store.
-                session.refresh(false)
-            }
-        }
-        return null
-    } as JCRCallback<Object>)
+        }*.path
+    } as JCRCallback<List>)
 } catch (Exception e) {
-    log.error('Cannot create the module statuses of the stores. Jahia does not run this patch again: in jContent, '
-            + 'create in contents/{} of each store a "Module status" named {}, and publish them', listName,
-            statuses*.name.join(', '), e)
+    log.error('Cannot list the stores. Jahia does not run this patch again: in jContent, create in contents/{} of each '
+            + 'store a "Module status" named {}, and publish them', listName, statuses*.name.join(', '), e)
     throw e
 }
-if (storeCount == 0) {
+if (storePaths.isEmpty()) {
     log.info('No site uses the template set {}: no module status to create', templateSet)
     return
+}
+
+// Creates the missing statuses of each store with their texts. Each store saves in its own session, so a store that
+// fails logs its manual fix and leaves no change to the next store. stores keeps each store that saved, with what it
+// created, so the publication also reaches an existing list that is not live.
+List<Map> stores = []
+storePaths.each { String sitePath ->
+    try {
+        stores << jcrTemplate.doExecuteWithSystemSessionAsUser(null, Constants.EDIT_WORKSPACE, null, { JCRSessionWrapper session ->
+            def contents = session.getNode(sitePath + FileSystem.SEPARATOR + 'contents')
+            Map store = [path: contents.path + FileSystem.SEPARATOR + listName, ids: [], names: []]
+            def list = contents.hasNode(listName) ? contents.getNode(listName) : null
+            if (list == null) {
+                list = contents.addNode(listName, 'jnt:forgeModuleStatusList')
+                writeTexts(list, [title: listTitle])
+                store.ids << list.identifier
+            }
+            statuses.each { status ->
+                if (!list.hasNode(status.name)) {
+                    def node = list.addNode(status.name, 'jnt:forgeModuleStatus')
+                    writeTexts(node, status)
+                    store.ids << node.identifier
+                    store.names << status.name
+                }
+            }
+            store.listId = list.identifier
+            session.save()
+            return store
+        } as JCRCallback<Map>)
+    } catch (Exception e) {
+        log.error('Cannot create the module statuses of the store {}. Jahia does not run this patch again: in '
+                + 'jContent, create in its contents/{} a "Module status" named {}, and publish them', sitePath,
+                listName, statuses*.name.join(', '), e)
+    }
 }
 
 // The storefront reads the statuses in the live workspace, so the patch publishes them. The publication reads the

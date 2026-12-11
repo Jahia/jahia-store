@@ -173,6 +173,9 @@ describe('Module statuses of a store', () => {
     describe('when the patch runs on a store with no status list, as on an upgrade', () => {
         const brokenKey = 'statusbroken';
         const brokenContents = `/sites/${brokenKey}/contents`;
+        // A store created after the broken one, so the patch reaches it after the failure.
+        const laterKey = 'statuslater';
+        const laterList = `/sites/${laterKey}/contents/module-statuses`;
         let patchResult: string;
 
         before(() => {
@@ -184,11 +187,13 @@ describe('Module statuses of a store', () => {
                 cy.apollo({query: getModuleStatuses, variables: {listPath, workspace, language: 'en'}})
                     .its('data.jcr.nodeByPath').should('not.exist'));
             // A second store whose module-statuses is a text, which takes no status, so the patch fails on it alone.
-            try {
-                deleteSite(brokenKey);
-            } catch {
-                // ignore
-            }
+            [brokenKey, laterKey].forEach(key => {
+                try {
+                    deleteSite(key);
+                } catch {
+                    // ignore
+                }
+            });
 
             createSite(brokenKey, {languages: 'en', templateSet: 'jahia-store-template', serverName: 'statusbroken.local', locale: 'en'});
             cy.apollo({mutation: deleteNodeInWorkspace, variables: {workspace: 'EDIT', pathOrId: `${brokenContents}/module-statuses`}});
@@ -196,6 +201,10 @@ describe('Module statuses of a store', () => {
                 mutation: addNodeInWorkspace,
                 variables: {workspace: 'EDIT', parentPath: brokenContents, name: 'module-statuses', primaryNodeType: 'jnt:text'}
             });
+            createSite(laterKey, {languages: 'en', templateSet: 'jahia-store-template', serverName: 'statuslater.local', locale: 'en'});
+            publishAndWaitJobEnding(`/sites/${laterKey}`, ['en']);
+            ['LIVE', 'EDIT'].forEach(workspace =>
+                cy.apollo({mutation: deleteNodeInWorkspace, variables: {workspace, pathOrId: laterList}}));
             cy.executeGroovy('groovy/runModuleStatusPatch.groovy', {}).then(result => {
                 patchResult = typeof result === 'string' ? result : JSON.stringify(result);
             });
@@ -203,11 +212,20 @@ describe('Module statuses of a store', () => {
 
         after(() => {
             deleteSite(brokenKey);
+            deleteSite(laterKey);
         });
 
         it('logs the manual fix of the store that it cannot change, and of no other store', () => {
             expect(patchResult).to.match(/^PATCH_ERROR=Cannot create the module statuses of the store \/sites\/statusbroken\. /);
             expect(patchResult).to.not.contain(' | ');
+        });
+
+        it('creates and publishes the statuses of a store that comes after the failed one', () => {
+            ['EDIT', 'LIVE'].forEach(workspace => {
+                cy.apollo({query: getModuleStatuses, variables: {listPath: laterList, workspace, language: 'en'}})
+                    .its('data.jcr.nodeByPath.children.nodes')
+                    .should((nodes: Status[]) => expect(nodes.map(n => n.name)).to.deep.equal(statuses));
+            });
         });
 
         it('adds no status list to a site on another template set', () => {
