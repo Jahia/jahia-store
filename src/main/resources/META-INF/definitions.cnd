@@ -33,7 +33,7 @@
 
 
 // The module statuses of a store, under contents/module-statuses, in the order of the storefront.
-[jnt:forgeModuleStatusList] > jnt:content, jmix:list, jmix:forge orderable
+[jnt:forgeModuleStatusList] > jnt:content, mix:title, jmix:list, jmix:forge orderable
  + * (jnt:forgeModuleStatus)
 
 // A module stores the name of its status node. summary shows in a tooltip, definition on the status page.

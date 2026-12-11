@@ -161,9 +161,10 @@ describe('Module statuses of a store', () => {
             ['LIVE', 'EDIT'].forEach(workspace =>
                 cy.apollo({mutation: deleteNodeInWorkspace, variables: {workspace, pathOrId: listPath}}));
             // A failed delete still yields from cy.apollo, so check that the list is gone before the patch runs.
+            // cy.apollo gives null or undefined for a missing node, so the check is "not exist".
             ['EDIT', 'LIVE'].forEach(workspace =>
                 cy.apollo({query: getModuleStatuses, variables: {listPath, workspace, language: 'en'}})
-                    .its('data.jcr.nodeByPath').should('be.null'));
+                    .its('data.jcr.nodeByPath').should('not.exist'));
             runPatch();
         });
 
