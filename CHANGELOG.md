@@ -2,7 +2,28 @@
 
 ## Unreleased
 
+> **For administrators: a site administrator now needs write access to the categories they manage.**
+> The store's category screen (set the root category, add and delete categories) now acts with the
+> user's own rights on `/sites/systemsite/categories`, as the title update already did. A server
+> administrator is not affected. A site administrator has no write access to that tree by default, so
+> after the upgrade the screen refuses these operations for them. To let a site administrator manage their
+> store's categories, create a category for the store and grant them, on that category, a role with write
+> access, for example `editor`. Then they set it as the store's root category. A
+> root category that a site administrator chose before the upgrade stays stored, but they can no longer
+> add or delete categories under it unless they hold write access there.
+
 ### Security
+
+- **SEC-1013: a site administrator could add and delete categories that every site uses.** Jahia keeps
+  categories in one tree, `/sites/systemsite/categories`, shared by every site. The store let a site
+  administrator choose any category of that tree as the root of their store, even the top of the tree,
+  and then add and delete categories below it with the rights of the system, not their own. Setting the
+  root now requires write access to the chosen category, and adding and deleting a category run with the
+  user's own rights.
+
+  **Who is impacted:** sites where a site administrator is not also a server administrator.
+
+  **What to do:** see the note for administrators above.
 
 - **SEC-1012: a package upload could write a node outside its own modules list.** A package lists its
   modules under its version, one node per inner jar, named after the inner jar's `Bundle-SymbolicName`.
