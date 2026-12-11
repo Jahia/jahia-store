@@ -211,13 +211,7 @@ public class MavenProxy extends HttpServlet {
             LOGGER.warn("MavenProxy: no connection to the repository was free within {} ms", limits.leaseTimeoutMillis);
             trySendError(response, HttpServletResponse.SC_SERVICE_UNAVAILABLE);
         } catch (TransferLimitException ex) {
-            LOGGER.warn("MavenProxy: download stopped: {}", ex.getMessage());
-            if (response.isCommitted()) {
-                abortCommittedResponse(ex);
-            } else {
-                response.reset();
-                trySendError(response, ex.status);
-            }
+            stopDownload(response, ex);
         } catch (RepositoryException ex) {
             LOGGER.error("MavenProxy: repository access failed", ex);
             trySendError(response, HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
@@ -306,6 +300,17 @@ public class MavenProxy extends HttpServlet {
     private TransferLimitException tooLarge() {
         return new TransferLimitException("the artifact is larger than " + limits.maxBytes + " bytes",
                 HttpServletResponse.SC_BAD_GATEWAY);
+    }
+
+    /** Ends a download that a transfer limit stopped: with its error status while nothing is sent yet. */
+    private static void stopDownload(HttpServletResponse response, TransferLimitException ex) {
+        LOGGER.warn("MavenProxy: download stopped: {}", ex.getMessage());
+        if (response.isCommitted()) {
+            abortCommittedResponse(ex);
+        } else {
+            response.reset();
+            trySendError(response, ex.status);
+        }
     }
 
     /**
