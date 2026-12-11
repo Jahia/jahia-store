@@ -14,6 +14,18 @@
 
 ### Security
 
+- **SEC-1016: the store roles screen could be made slow with users that do not exist.** The store
+  granted a role to any user or group name it received, without checking that the user or group exists.
+  Each stored name then cost one more query every time the store roles screen was opened, so a few dozen
+  made it about 100 times slower. The store now grants a role only to an existing user or group, as
+  Jahia's own role screen does, and the roles screen looks names up in batches. Entries that already
+  exist stay listed, and you can still remove them.
+
+  **Who is impacted:** sites whose site administrators are not fully trusted.
+
+  **What to do:** nothing. To clean up, open the store roles screen and remove the members that are not
+  real users or groups.
+
 - **SEC-1013: a site administrator could add and delete categories that every site uses.** Jahia keeps
   categories in one tree, `/sites/systemsite/categories`, shared by every site. The store let a site
   administrator choose any category of that tree as the root of their store, even the top of the tree,

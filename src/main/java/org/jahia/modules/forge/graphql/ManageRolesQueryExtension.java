@@ -17,10 +17,16 @@ import javax.jcr.RepositoryException;
 import javax.jcr.query.Query;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.StringJoiner;
 
 /**
  * Logic holder for the Private App Store role-management read operations. The GraphQL surface is
@@ -44,6 +50,10 @@ public final class ManageRolesQueryExtension {
             "store-administrator",
             "store-developer",
             "reader");
+
+    // Names per display-name query (SEC-1016). Each name is one OR clause, and Lucene refuses a
+    // query of more than 1024 clauses, so a large ACL is resolved in batches of this size.
+    static final int RESOLVE_BATCH_SIZE = 100;
 
     private ManageRolesQueryExtension() {
     }
@@ -69,10 +79,13 @@ public final class ManageRolesQueryExtension {
         ensureCallerHasPermission(sitePath);
 
         final JCRNodeWrapper site = session.getNode(sitePath);
+        final Map<String, List<String>> rolesByPrincipal = directForgeRolesByPrincipal(site, sitePath);
+        final Map<String, GqlPrincipal> principals = resolvePrincipals(session, siteKey, rolesByPrincipal.keySet());
         final Map<String, List<GqlPrincipal>> membersByRole = emptyMembersByRole();
-        for (Map.Entry<String, List<String[]>> entry : site.getAclEntries().entrySet()) {
-            collectGrantsForPrincipal(session, siteKey, sitePath,
-                    entry.getKey(), entry.getValue(), membersByRole);
+        for (Map.Entry<String, List<String>> grants : rolesByPrincipal.entrySet()) {
+            for (String role : grants.getValue()) {
+                membersByRole.get(role).add(principals.get(grants.getKey()));
+            }
         }
 
         final List<GqlRoleGrants> roles = new ArrayList<>(FORGE_ROLES.size());
@@ -93,24 +106,21 @@ public final class ManageRolesQueryExtension {
     }
 
     /**
-     * For one principal's ACL entries, add each direct GRANT of a forge-managed
-     * role to the running membersByRole map. Inherited grants and DENY entries
-     * are skipped — admins manage direct site grants here, inherited entries
-     * are tracked at their origin node.
+     * The store roles each principal holds directly on the site, in ACL order. Inherited grants and
+     * DENY entries are skipped — admins manage direct site grants here, inherited entries are
+     * tracked at their origin node.
      */
-    private static void collectGrantsForPrincipal(JCRSessionWrapper session, String siteKey, String sitePath,
-                                                  String principalKey, List<String[]> grants,
-                                                  Map<String, List<GqlPrincipal>> membersByRole) {
-        for (String[] grant : grants) {
-            if (!isDirectForgeGrant(grant, sitePath)) {
-                continue;
-            }
-
-            final List<GqlPrincipal> bucket = membersByRole.get(grant[2]);
-            if (bucket != null) {
-                bucket.add(resolvePrincipal(session, siteKey, principalKey));
+    private static Map<String, List<String>> directForgeRolesByPrincipal(JCRNodeWrapper site, String sitePath) {
+        final Map<String, List<String>> rolesByPrincipal = new LinkedHashMap<>();
+        for (Map.Entry<String, List<String[]>> entry : site.getAclEntries().entrySet()) {
+            for (String[] grant : entry.getValue()) {
+                if (isDirectForgeGrant(grant, sitePath)) {
+                    rolesByPrincipal.computeIfAbsent(entry.getKey(), key -> new ArrayList<>()).add(grant[2]);
+                }
             }
         }
+
+        return rolesByPrincipal;
     }
 
     private static boolean isDirectForgeGrant(String[] grant, String sitePath) {
@@ -163,32 +173,89 @@ public final class ManageRolesQueryExtension {
         return results;
     }
 
-    private static GqlPrincipal resolvePrincipal(JCRSessionWrapper session, String siteKey, String principalKey) {
-        final PrincipalType type = PrincipalType.fromPrincipalKey(principalKey);
-        final String name = PrincipalType.stripPrefix(principalKey);
-        if (type == null || name == null) {
-            return new GqlPrincipal(principalKey, PrincipalType.USER, principalKey);
+    /**
+     * Whether a user or group of this name exists in the scope the screen searches: the site's own
+     * principals plus the global {@code /users} and {@code /groups}. The grant checks it first, so
+     * the store writes no ACE for a principal nobody can log in as or belong to (SEC-1016).
+     */
+    static boolean principalExists(JCRSessionWrapper session, String siteKey, PrincipalType type, String name)
+            throws RepositoryException {
+        return runPrincipalQuery(session, siteKey, type, exactLocalName(name)).hasNext();
+    }
+
+    /**
+     * The display data of each principal key. The names are looked up with one query per principal
+     * type and per {@link #RESOLVE_BATCH_SIZE} names, never one query per ACL entry: before SEC-1016,
+     * 24 fabricated principals made the screen about 100 times slower. A principal no query finds
+     * keeps its raw name, so an admin still sees a stale entry and can revoke it.
+     */
+    private static Map<String, GqlPrincipal> resolvePrincipals(JCRSessionWrapper session, String siteKey,
+                                                              Collection<String> principalKeys) {
+        final Map<String, GqlPrincipal> principals = new HashMap<>();
+        final Map<PrincipalType, List<String>> namesByType = new EnumMap<>(PrincipalType.class);
+        for (String principalKey : principalKeys) {
+            final PrincipalType type = PrincipalType.fromPrincipalKey(principalKey);
+            final String name = PrincipalType.stripPrefix(principalKey);
+            if (type == null || name == null) {
+                principals.put(principalKey, new GqlPrincipal(principalKey, PrincipalType.USER, principalKey));
+            } else {
+                principals.put(principalKey, new GqlPrincipal(name, type, name));
+                namesByType.computeIfAbsent(type, key -> new ArrayList<>()).add(name);
+            }
         }
 
+        for (Map.Entry<PrincipalType, List<String>> names : namesByType.entrySet()) {
+            final List<String> all = names.getValue();
+            for (int from = 0; from < all.size(); from += RESOLVE_BATCH_SIZE) {
+                final List<String> batch = all.subList(from, Math.min(from + RESOLVE_BATCH_SIZE, all.size()));
+                resolveDisplayNames(session, siteKey, names.getKey(), batch, principals);
+            }
+        }
+
+        return principals;
+    }
+
+    /** Replaces the raw-name entry of each name the query finds; the first match of a name wins. */
+    private static void resolveDisplayNames(JCRSessionWrapper session, String siteKey, PrincipalType type,
+                                            List<String> names, Map<String, GqlPrincipal> principals) {
+        final Set<String> pending = new HashSet<>(names);
         try {
-            final NodeIterator it = runPrincipalQuery(session, siteKey, type,
-                    "localname(p) = '" + sqlSafe(name) + "'");
-            if (it.hasNext()) {
+            final NodeIterator it = runPrincipalQuery(session, siteKey, type, anyLocalName(names));
+            while (it.hasNext()) {
                 final JCRNodeWrapper node = (JCRNodeWrapper) it.nextNode();
-                return new GqlPrincipal(name, type, node.getDisplayableName());
+                final String name = node.getName();
+                if (pending.remove(name)) {
+                    principals.put(type.toPrincipalKey(name), new GqlPrincipal(name, type, node.getDisplayableName()));
+                }
             }
         } catch (RepositoryException e) {
-            LOGGER.debug("Could not resolve display name for {}", principalKey, e);
+            LOGGER.warn("Could not resolve display names of {} {} principals of site {}", names.size(), type, siteKey, e);
+        }
+    }
+
+    private static String anyLocalName(List<String> names) {
+        final StringJoiner predicate = new StringJoiner(" or ");
+        for (String name : names) {
+            predicate.add(exactLocalName(name));
         }
 
-        return new GqlPrincipal(name, type, name);
+        return predicate.toString();
+    }
+
+    /**
+     * An exact name match. {@code sqlEncode} doubles each single quote once, which is how JCR-SQL2
+     * reads a string literal; {@link #sqlSafe} doubles it twice, so a name holding a quote would
+     * never match it.
+     */
+    private static String exactLocalName(String name) {
+        return "localname(p) = '" + JCRContentUtils.sqlEncode(name) + "'";
     }
 
     private static NodeIterator runPrincipalQuery(JCRSessionWrapper session, String siteKey,
                                                   PrincipalType type, String localnamePredicate) throws RepositoryException {
         final String nodeType = type == PrincipalType.USER ? "jnt:user" : "jnt:group";
         final String statement = "select * from [" + nodeType + "] as p "
-                + "where " + localnamePredicate + " "
+                + "where (" + localnamePredicate + ") "
                 + "and (isdescendantnode(p, ['" + SITES_PATH + sqlSafe(siteKey) + "']) "
                 + "or isdescendantnode(p, ['/users']) "
                 + "or isdescendantnode(p, ['/groups']))";
