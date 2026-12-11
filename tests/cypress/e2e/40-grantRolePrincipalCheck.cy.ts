@@ -12,8 +12,14 @@ import {createSite, createUser, deleteSite, deleteUser, grantRoles} from '@jahia
  * The arms run as a real site administrator, never as root. Two controls keep them honest:
  *   - actor control: the same user reads the store roles of the site, so a refusal is not the site
  *     gate refusing everything;
- *   - positive control: the same user grants a role to a user and a group that exist.
+ *   - positive control: the same user grants `reader` to a user and to a group that exist. Each refused
+ *     grant below sends the same role and the same principal type as one of these, so the name is the
+ *     only input that differs. Jahia's GraphQL error handler hides the server message ("No such user
+ *     or group") from the client, so this pairing, and the entry that is not written, are what tie the
+ *     refusal to the name.
  * Entries written before the fix stay listed and can still be revoked.
+ *
+ * The arms run in order and share the site: the last one expects the member the positive control granted.
  */
 const grantSiteRole: DocumentNode = require('graphql-tag/loader!../fixtures/graphql/mutation/grantSiteRole.graphql');
 const revokeSiteRole: DocumentNode = require('graphql-tag/loader!../fixtures/graphql/mutation/revokeSiteRole.graphql');
@@ -42,15 +48,19 @@ describe('Store roles are granted to existing users and groups only (SEC-1016)',
     const grantAsSiteAdmin = (role: string, principalName: string, principalType: 'USER' | 'GROUP') =>
         asSiteAdmin({mutation: grantSiteRole, variables: {siteKey, role, principalName, principalType}});
 
-    /** The members of one store role, read as root, so the answer does not depend on the actor. */
-    const membersOf = (role: string): Cypress.Chainable<string[]> =>
+    /**
+     * The names of one store role's members, of one principal type or of both, read as root so the
+     * answer does not depend on the actor.
+     */
+    const membersOf = (role: string, type?: 'USER' | 'GROUP'): Cypress.Chainable<string[]> =>
         cy
             .apollo({query: getManageRolesSettings, variables: {siteKey}, errorPolicy: 'all', fetchPolicy: 'no-cache'})
             .then((res: GqlResult) => {
                 const settings = res?.data?.forge?.manageRolesSettings as { roles: GqlRole[] } | null;
                 expect(settings, 'the store roles of the site').to.not.equal(null);
                 const entry = settings.roles.find(r => r.role === role);
-                return entry ? entry.members.map(m => m.name) : [];
+                const members: GqlMember[] = entry ? entry.members : [];
+                return members.filter(m => !type || m.type === type).map(m => m.name);
             });
 
     before(() => {
@@ -95,10 +105,12 @@ describe('Store roles are granted to existing users and groups only (SEC-1016)',
             expect(res?.errors, 'no error').to.be.undefined;
             expect(res?.data?.forge?.grantRole, 'granted').to.equal(true);
         });
-        membersOf('reader').should('include.members', [MEMBER, 'site-privileged']);
+        membersOf('reader', 'USER').should('include', MEMBER);
+        membersOf('reader', 'GROUP').should('include', 'site-privileged');
     });
 
     it('a site administrator cannot grant a role to a user that does not exist, and no entry is written', () => {
+        // Same role and type as the positive control's user grant: only the name differs.
         grantAsSiteAdmin('reader', GHOST, 'USER').then((res: GqlResult) => {
             expect(res?.errors?.length ?? 0, 'the grant is refused').to.be.greaterThan(0);
             expect(res?.data?.forge?.grantRole ?? null, 'nothing granted').to.equal(null);
@@ -107,17 +119,12 @@ describe('Store roles are granted to existing users and groups only (SEC-1016)',
     });
 
     it('a site administrator cannot grant a role to a group that does not exist, even one named like a user', () => {
+        // Same role and type as the positive control's group grant: only the name differs, and it is a user's.
         grantAsSiteAdmin('reader', MEMBER, 'GROUP').then((res: GqlResult) => {
             expect(res?.errors?.length ?? 0, 'the grant is refused').to.be.greaterThan(0);
+            expect(res?.data?.forge?.grantRole ?? null, 'nothing granted').to.equal(null);
         });
-        cy.apollo({query: getManageRolesSettings, variables: {siteKey}, errorPolicy: 'all', fetchPolicy: 'no-cache'}).then(
-            (res: GqlResult) => {
-                const settings = res?.data?.forge?.manageRolesSettings as { roles: GqlRole[] };
-                const members = settings.roles.reduce((all, r) => all.concat(r.members), [] as GqlMember[]);
-                const groups = members.filter(m => m.type === 'GROUP').map(m => m.name);
-                expect(groups, 'no group entry named like the user').to.not.include(MEMBER);
-            }
-        );
+        membersOf('reader', 'GROUP').should('not.include', MEMBER);
     });
 
     it('entries written before the fix stay listed, and the site administrator can still revoke them', () => {
