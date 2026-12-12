@@ -213,7 +213,9 @@ describe('Richtext on a module page is shown and saved up to its maximum length 
         cy.get('[aria-label="Module fields"]').contains('[role="tab"]', /^General$/).click();
         cy.get('[data-editor-save]').click();
 
-        cy.get('[data-editor-too-long]', {timeout: 20000}).should('be.visible').and('contain.text', String(MAX_FIELD_LENGTH));
+        // The message takes the focus, so it is in view even below a long field.
+        cy.get('[data-editor-too-long]', {timeout: 20000})
+            .should('be.visible').and('have.focus').and('contain.text', String(MAX_FIELD_LENGTH));
         cy.get('[aria-label="Module fields"] [role="tab"][aria-selected="true"]').should('contain.text', 'Description');
         cy.get('#panel-description').should('be.visible');
         storedValue(modulePath, 'description').should('equal', SHORT_DESCRIPTION);
@@ -241,8 +243,9 @@ describe('Richtext on a module page is shown and saved up to its maximum length 
         versionCard(SHORT_VERSION).find(scope).contains('button', /^Save$/).click();
 
         // A save that went through would reload the page and close the popup.
+        // The message takes the focus, so it is in view above a long changelog.
         cy.get('[data-versions-dialog][open] [data-changelog-too-long]', {timeout: 20000})
-            .should('be.visible').and('contain.text', String(MAX_CHANGELOG_LENGTH));
+            .should('be.visible').and('have.focus').and('contain.text', String(MAX_CHANGELOG_LENGTH));
         versionCard(SHORT_VERSION).find('[data-changelog-too-long]').should('exist');
         storedValue(versionPath(SHORT_VERSION), 'changeLog').should('equal', stored);
 
