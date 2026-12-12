@@ -43,7 +43,7 @@ jobs:
           git config --system --add safe.directory '*'
           git config --global --add safe.directory '*'
 
-      - uses: jahia/jahia-modules-action/release@0c44b0495f0d9991686e9c8340614da1c6618099 # v2
+      - uses: jahia/jahia-modules-action/release@2e3c3e1b65ccd331f35718f66bb828794bb18760 # v2
         name: Release Module
         env:
           NEXUS_INTERNAL_URL: https://devtools.jahia.com/nexus/content/groups/internal/
@@ -57,7 +57,7 @@ jobs:
           nexus_password: ${{ secrets.NEXUS_PASSWORD }}
           mvn_settings_filepath: '.github/maven.settings.xml'
 
-      - uses: jahia/jahia-modules-action/release-publication@0c44b0495f0d9991686e9c8340614da1c6618099 # v2
+      - uses: jahia/jahia-modules-action/release-publication@2e3c3e1b65ccd331f35718f66bb828794bb18760 # v2
         name: Publish Module
         with:
           module_id: jahia-store
