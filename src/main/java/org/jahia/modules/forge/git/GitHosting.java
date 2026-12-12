@@ -29,7 +29,7 @@ import org.apache.commons.lang.StringUtils;
 
 /**
  * The pages a git host serves for a tag and for the changes between two tags, which the store
- * links from a version when its {@code VERSION.md} names a tag and no URL. GitHub is the one host
+ * links from a version when {@code store.json} names its tag and no URL. GitHub is the one host
  * known; a repository elsewhere names its URLs in the version file.
  */
 final class GitHosting {

@@ -1,0 +1,1 @@
+- The ClusterConsistency probe returns the Cellar state.

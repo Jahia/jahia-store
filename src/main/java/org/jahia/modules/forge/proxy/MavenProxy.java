@@ -24,8 +24,16 @@
 package org.jahia.modules.forge.proxy;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.DigestInputStream;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import org.apache.commons.codec.binary.Hex;
 import org.apache.commons.lang.StringUtils;
 import org.apache.jackrabbit.core.fs.FileSystem;
 import org.apache.xerces.impl.dv.util.Base64;
@@ -126,9 +134,11 @@ public class MavenProxy extends HttpServlet {
 
             // A git-backed module declares the artefact URL of each version on its version node
             // (docs/git-backed-modules.md), and the store holds no Maven repository for it.
-            final URI declared = declaredArtifact(session, siteName, path);
+            final JCRNodeWrapper declaredVersion = declaredVersion(session, siteName, path);
+            final URI declared = artifactOf(declaredVersion);
             if (declared != null) {
-                streamArtifact(declared, null, declared.toString(), response);
+                streamArtifact(declared, null, declared.toString(), response,
+                        declaredVersion.hasProperty("sha256") ? declaredVersion.getProperty("sha256").getString() : null);
                 return;
             }
 
@@ -153,7 +163,7 @@ public class MavenProxy extends HttpServlet {
                 trySendError(response, HttpServletResponse.SC_BAD_REQUEST);
                 return;
             }
-            streamArtifact(resolvedUri, releaseInfo, url, response);
+            streamArtifact(resolvedUri, releaseInfo, url, response, null);
         } catch (RepositoryException ex) {
             LOGGER.error("MavenProxy: repository access failed", ex);
             trySendError(response, HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
@@ -163,7 +173,11 @@ public class MavenProxy extends HttpServlet {
         }
     }
 
-    private void streamArtifact(URI resolvedUri, ModuleReleaseInfo releaseInfo, String url, HttpServletResponse response) throws IOException {
+    /**
+     * @param sha256 the SHA-256 the artefact must have, in lowercase hexadecimal, or null to serve it unchecked
+     */
+    private void streamArtifact(URI resolvedUri, ModuleReleaseInfo releaseInfo, String url, HttpServletResponse response,
+                                String sha256) throws IOException {
         final CloseableHttpClient httpClient = httpClientService.getHttpClient(url);
         final HttpGet httpMethod = new HttpGet(resolvedUri);
         if (releaseInfo != null) {
@@ -181,11 +195,46 @@ public class MavenProxy extends HttpServlet {
             response.setHeader("X-Content-Type-Options", "nosniff");
             response.setContentType(httpResponse.getEntity().getContentType());
             try {
-                IOUtils.copy(httpResponse.getEntity().getContent(), response.getOutputStream());
+                if (sha256 == null) {
+                    IOUtils.copy(httpResponse.getEntity().getContent(), response.getOutputStream());
+                } else {
+                    copyChecked(httpResponse.getEntity().getContent(), sha256, url, response);
+                }
             } catch (UnsupportedOperationException ex) {
                 LOGGER.error("MavenProxy: response entity content not readable", ex);
                 trySendError(response, HttpServletResponse.SC_BAD_GATEWAY);
             }
+        }
+    }
+
+    /**
+     * Serve an artefact once its SHA-256 is the one its version states. The artefact goes through
+     * a temporary file, because the response cannot be taken back once its first byte is sent.
+     */
+    private static void copyChecked(InputStream content, String sha256, String url, HttpServletResponse response) throws IOException {
+        final MessageDigest digest;
+        try {
+            digest = MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException e) {
+            throw new IOException("SHA-256 is not available", e);
+        }
+        final Path buffered = Files.createTempFile("mavenproxy-", ".artifact");
+        try {
+            try (InputStream in = new DigestInputStream(content, digest); OutputStream out = Files.newOutputStream(buffered)) {
+                IOUtils.copy(in, out);
+            }
+            final String actual = Hex.encodeHexString(digest.digest());
+            if (!actual.equalsIgnoreCase(sha256)) {
+                LOGGER.warn("MavenProxy: the artefact of {} has the SHA-256 {} and its version states {}",
+                        ActionSecurityUtils.sanitizeForLog(url), actual, ActionSecurityUtils.sanitizeForLog(sha256));
+                response.reset();
+                trySendError(response, HttpServletResponse.SC_BAD_GATEWAY);
+                return;
+            }
+            response.setContentLengthLong(Files.size(buffered));
+            Files.copy(buffered, response.getOutputStream());
+        } finally {
+            Files.deleteIfExists(buffered);
         }
     }
 
@@ -228,12 +277,20 @@ public class MavenProxy extends HttpServlet {
 
     /**
      * The artefact URL a version node of the site declares for the requested coordinates, or null
-     * when the coordinates name no such version. The coordinates follow the proxy grammar
-     * {@code /<groupId as path>/<name>/<version>/<file>}, so the name and the version are the
-     * third- and second-to-last segments. The URL is the one the repository of a git-backed
+     * when the coordinates name no such version. The URL is the one the repository of a git-backed
      * module declares, and it is served only with an http or https scheme.
      */
     static URI declaredArtifact(final JCRSessionWrapper session, final String siteName, final String path)
+            throws RepositoryException {
+        return artifactOf(declaredVersion(session, siteName, path));
+    }
+
+    /**
+     * The version node of a git-backed module that the requested coordinates name, or null. The
+     * coordinates follow the proxy grammar {@code /<groupId as path>/<name>/<version>/<file>}, so
+     * the name and the version are the third- and second-to-last segments.
+     */
+    private static JCRNodeWrapper declaredVersion(final JCRSessionWrapper session, final String siteName, final String path)
             throws RepositoryException {
         final String[] segments = StringUtils.split(path, '/');
         if (segments.length < 4) {
@@ -255,15 +312,23 @@ public class MavenProxy extends HttpServlet {
         for (JCRNodeWrapper child : module.getNodes()) {
             if (child.isNodeType("jnt:forgeModuleVersion") && child.hasProperty("versionNumber")
                     && version.equals(child.getProperty("versionNumber").getString()) && child.hasProperty("url")) {
-                final String url = child.getProperty("url").getString();
-                if (url.startsWith("https://") || url.startsWith("http://")) {
-                    try {
-                        return new URI(url);
-                    } catch (URISyntaxException e) {
-                        LOGGER.warn("MavenProxy: version {} of {} declares an unusable artefact URL", version, name);
-                        return null;
-                    }
-                }
+                return child;
+            }
+        }
+        return null;
+    }
+
+    /** The artefact URL of a version node, or null when the node is null or its URL is not an http or https one. */
+    private static URI artifactOf(final JCRNodeWrapper version) throws RepositoryException {
+        if (version == null) {
+            return null;
+        }
+        final String url = version.getProperty("url").getString();
+        if (url.startsWith("https://") || url.startsWith("http://")) {
+            try {
+                return new URI(url);
+            } catch (URISyntaxException e) {
+                LOGGER.warn("MavenProxy: version {} of {} declares an unusable artefact URL", version.getName(), version.getParent().getName());
             }
         }
         return null;

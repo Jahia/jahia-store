@@ -1,0 +1,1 @@
+- Added the ClusterConsistency probe, which checks the module state across a cluster.

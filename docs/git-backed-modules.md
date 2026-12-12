@@ -8,8 +8,9 @@ API and the catalogue JSON treat it as any other module. ADR 0001 records why.
 
 This document is the contract: the files the repository must hold, the node mapping, the
 registration, the refresh, the download path and the cache.
-[`examples/server-availability-manager/`](examples/server-availability-manager/) holds the store
-data of one real module, written to this contract.
+[`store-data-guide.md`](store-data-guide.md) walks a maintainer through the same contract, task
+by task, and [`examples/server-availability-manager/`](examples/server-availability-manager/)
+holds the store data of one real module, written to this contract.
 
 ## The repository contract
 
@@ -17,41 +18,58 @@ The store reads one branch of the repository, the store branch: the branch that 
 configuration names, or the default branch of the repository when it names none. Everything the
 store knows of the module is on that branch. Tags, other branches and the history play no part.
 
-### `STORE.md`
+The data and the prose are apart. One JSON file, `store.json`, holds every value the store
+reads as data: the fields of the module, its versions, its tabs and its translations. Markdown
+files hold the prose, and only prose: the description, the content of a tab and the release
+notes of a version. `store.json` names each Markdown file by its path, and the store parses no
+Markdown file for data.
 
-The store branch holds a `STORE.md` at the root of the repository. It is a Markdown file with a
-YAML front matter. The front matter carries the fields shared by every version, the Markdown body
-is the description of the module, and a `## Versions` section of the body lists the released
-versions.
+### `store.json`
 
-```markdown
----
-name: my-module
-groupId: org.example.modules
-title: My Module
-license: Apache-2.0
-icon: store/icon.png
-screenshots:
-  - store/screenshot-1.png
-author: Example Inc.
-authorUrl: https://example.com
-authorEmail: modules@example.com
-requiredVersion: 8.2.0.0
-dependencies:
-  - default
----
+The store branch holds a `store.json` at the root of the repository.
 
-The description of the module, in Markdown.
-
-## Versions
-
-- [1.2.0](store/1.2.0)
-- [1.1.0](store/1.1.0)
-
-## Tabs
-
-- [Installation](store/installation.md)
-- [License](store/license.md)
+```json
+{
+  "name": "my-module",
+  "groupId": "org.example.modules",
+  "title": "My Module",
+  "description": "store/description.md",
+  "license": "Apache-2.0",
+  "icon": "store/icon.png",
+  "screenshots": ["store/screenshot-1.png"],
+  "video": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+  "author": "Example Inc.",
+  "authorUrl": "https://example.com",
+  "authorEmail": "modules@example.com",
+  "categories": ["Administration"],
+  "tags": ["monitoring", "healthcheck"],
+  "requiredVersion": "8.2.0.0",
+  "dependencies": ["default"],
+  "tabs": [
+    {"title": "Installation", "file": "store/installation.md"},
+    {"title": "License", "file": "store/license.md"}
+  ],
+  "versions": [
+    {
+      "version": "1.2.0",
+      "artifact": "https://github.com/example/my-module/releases/download/v1.2.0/my-module-1.2.0.jar",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "date": "2026-03-04",
+      "tag": "v1.2.0",
+      "notes": "store/1.2.0/notes.md"
+    },
+    {
+      "version": "1.1.0",
+      "artifact": "https://github.com/example/my-module/releases/download/v1.1.0/my-module-1.1.0.jar",
+      "date": "2026-01-15",
+      "tag": "v1.1.0",
+      "notes": "store/1.1.0/notes.md"
+    }
+  ],
+  "translations": {
+    "fr": {"title": "Mon module", "description": "store/description.fr.md"}
+  }
+}
 ```
 
 | Field | Mandatory | Meaning |
@@ -59,69 +77,94 @@ The description of the module, in Markdown.
 | `name` | yes | The module name, which is the `artifactId` and the node name. A Jahia server identifies a module by this name alone. |
 | `groupId` | yes | The Maven `groupId`. One `groupId` per module name across both stores. |
 | `title` | yes | The title shown in the store. |
+| `description` | no | The path of the Markdown file of the description of the module. |
 | `license` | no | The license of the module, as a short name or a URL. |
-| `icon` | no | The path, inside the repository, of the icon of the module. |
-| `screenshots` | no | The paths, inside the repository, of the screenshots of the module. |
-| `author`, `authorUrl`, `authorEmail` | no | The author shown in the store. |
+| `icon` | no | The path of the icon of the module. |
+| `screenshots` | no | The paths of the screenshots of the module, in the order the store shows them. |
+| `video` | no | The page of the video of the module, on YouTube or on Vimeo. |
+| `author`, `authorUrl`, `authorEmail` | no | The author shown in the store. `authorUrl` is an absolute `http` or `https` URL. |
+| `categories` | no | The categories of the store the module belongs to, each by the name or the title of the category. |
+| `tags` | no | The tags of the module. |
 | `requiredVersion` | no | The lowest Jahia version the module runs on, for a version that states none. |
 | `dependencies` | no | The Jahia modules the module depends on, for a version that states none. |
+| `tabs` | no | The tabs of the page of the module beyond its overview, in the order the page shows them. |
+| `versions` | no | The released versions. A module without this field has no version yet. |
+| `translations` | no | What a language says in place of the fields of the module, by language. |
 
-The `## Versions` section lists one version per list item: a link whose text is the version
-number and whose target is the folder of that version, relative to `STORE.md`. The section is
-not part of the description. A relative image or link in the description names a file of the
-repository, relative to its root, and the store serves that file beside the module.
+The values keep the types of JSON. A text is between quotes, a version number included: `"8.2"`
+and never `8.2`. A list is an array, and `disabled` is `true` or `false`. A path names a file of
+the repository relative to its root, and never leaves the repository.
 
-The `## Tabs` section lists the tabs of the page of the module beyond its overview, as many as
-the module wants: one link per tab, whose text is the title of the tab and whose target is the
-Markdown file of its content, relative to `STORE.md`. The page shows the tabs in the order of the
-list, after the overview. A tab titled `License` takes the place of the `license` field on the
-page. A relative image or link in a tab names a file of the repository, relative to the file of
-the tab, as a Markdown viewer resolves it. A version number holds letters, digits, `.`, `_` and `-`, as a
-Maven version does. A module with no `## Versions` section has no version yet.
+The store refuses a `store.json` that holds a field this document does not name, so a misspelt
+field is never ignored in silence.
 
-A repository that lacks `STORE.md` on the store branch, lacks a mandatory field, names a version
-or a tab twice, or links a tab to a file it does not hold is refused at registration, and the
-error names the cause.
+A category is one of the categories the administrator of the store declared: a child of the root
+category of the site. The store finds it by its node name or by its title, in any case. A name
+that no category of the store carries is left out, and the log of the store names it. The store
+resolves the names when it reads the repository, so a category created later needs a refresh.
 
-### The folder of a version
+### A version
 
-The folder of a version holds everything the store reads of that version: its `VERSION.md`, and
-the images and other files that the release notes show.
-
-```markdown
----
-artifact: https://github.com/example/my-module/releases/download/v1.2.0/my-module-1.2.0.jar
-date: 2026-03-04
-tag: v1.2.0
-disabled: false
-requiredVersion: 8.2.1.0
-dependencies:
-  - default
----
-
-### Improvements
-
-- Added the thing. ![The thing](thing.png)
-```
+One object of `versions` describes one version.
 
 | Field | Mandatory | Meaning |
 |---|---|---|
-| `artifact` | yes | The URL of the artefact of the version: absolute, `http` or `https`. The store never guesses it. |
+| `version` | yes | The version number. It holds letters, digits, `.`, `_` and `-`, as a Maven version does. |
+| `artifact` | yes | The URL of the artefact of the version: absolute, `http` or `https`. The store never guesses it. `{version}` in the URL stands for the version number. |
+| `sha256` | no | The SHA-256 of the artefact, as 64 hexadecimal digits. The store refuses to serve an artefact whose content has another one. |
 | `date` | no | The release date, `YYYY-MM-DD`. The date of the tip of the store branch otherwise. |
 | `tag` | no | The git tag of the version. The store links it to its page on the git host. |
 | `tagUrl` | no | The page of the tag. On GitHub the store derives it from `tag`, as `<repository>/releases/tag/<tag>`; another host names it here. |
-| `changelog` | no | The page of the changelog of the version. On GitHub the store derives it from the tags of the version and of the one before it in the list, as `<repository>/compare/<previous>...<tag>`; another host, or another page, names it here. |
+| `changelog` | no | The page of the changelog of the version. On GitHub the store derives it from the tags of the version and of the one before it, as `<repository>/compare/<previous>...<tag>`; another host, or another page, names it here. |
+| `notes` | no | The path of the Markdown file of the release notes of the version. |
 | `disabled` | no | `true` disables the version: the store serves it unpublished, so the public, the catalogue JSON and the download link ignore it, and the editors of the module see it marked as disabled. `false` by default. |
-| `requiredVersion` | no | The lowest Jahia version this version runs on. The value of `STORE.md` otherwise. |
-| `dependencies` | no | The Jahia modules this version depends on. The value of `STORE.md` otherwise. |
+| `requiredVersion` | no | The lowest Jahia version this version runs on. The value of the module otherwise. |
+| `dependencies` | no | The Jahia modules this version depends on. The value of the module otherwise. |
 
-The Markdown body of `VERSION.md` is the release notes of the version. When the body is empty and
-the folder holds a `CHANGELOG.md`, that file is the release notes. A relative link or image in
-the notes names a file of the folder, and the store serves that file beside the version. A bare
-URL in the notes is a link.
+The store orders the versions by their number, the newest first, whatever the order of the file.
 
-A version whose folder holds no `VERSION.md`, or whose `artifact` is absent or not an absolute
-`http` or `https` URL, is refused with the version number and the cause.
+### A tab
+
+One object of `tabs` describes one tab: `title`, the title of the tab, and `file`, the path of
+the Markdown file of its content. Both are mandatory. A tab titled `License` takes the place of
+the `license` field on the page. `translations` gives the title of the tab in other languages:
+
+```json
+{"title": "Installation", "file": "store/installation.md", "translations": {"fr": {"title": "Mise en place"}}}
+```
+
+The content of a tab is the same in every language.
+
+### A translation
+
+`translations` holds one object per language, named as the site names the language: `fr`,
+`fr_CH`. The object gives the `title`, the `description` file and the `license` of the module in
+that language, each optional. A language that the site has and that the file does not translate,
+or a field that a translation leaves out, reads the value of the module.
+
+### The Markdown files
+
+A Markdown file holds prose only. Its relative links and images name files of the repository,
+relative to the file itself, as a Markdown viewer resolves them:
+
+- A file that the description or a tab shows is served beside the module. Two such files need
+  two base names, because the store serves them all from one folder.
+- A file of the folder of the release notes of a version is served beside that version, so the
+  notes of each version belong in a folder of their own, such as `store/1.2.0/notes.md`.
+
+A bare URL in a Markdown file is a link. Raw HTML is shown as text and never rendered.
+
+### The refusals
+
+The store refuses the repository at registration, and names the cause, when:
+
+- the store branch holds no `store.json`, or the file is not a JSON object;
+- a mandatory field is absent, a field has the wrong type, or a field is unknown;
+- a version or a tab is named twice, or two tab titles give the same node name;
+- an `artifact` is absent or not an absolute `http` or `https` URL;
+- `store.json` names a Markdown file that the repository does not hold.
+
+An icon or a screenshot that the repository does not hold is left out, and the log names it.
 
 ## The node mapping
 
@@ -129,25 +172,28 @@ The data source serves one module per registration. The root of the provider is 
 
 | Path in the provider | Node type | Source |
 |---|---|---|
-| `/` | `jnt:forgeModule` | `STORE.md`. |
-| `/<version>` | `jnt:forgeModuleVersion` | One per version of the `## Versions` section, the disabled ones included. |
-| `/<version>/<file>` | `jnt:file` | A file of the folder of the version, other than its Markdown files. |
+| `/` | `jnt:forgeModule` | `store.json`. |
+| `/<version>` | `jnt:forgeModuleVersion` | One per object of `versions`, the disabled ones included. |
+| `/<version>/<file>` | `jnt:file` | A file of the folder of the notes of the version, other than its Markdown files. |
 | `/icon` | `jnt:folder` | Always present. |
-| `/icon/<file>` | `jnt:file` | The file that the `icon` field names, when it names one. |
+| `/icon/<file>` | `jnt:file` | The file that `icon` names, when it names one. |
 | `/screenshots` | `jnt:forgeScreenshotsList` | Always present. |
-| `/screenshots/<file>` | `jnt:file` | One per file that the `screenshots` field names. |
+| `/screenshots/<file>` | `jnt:file` | One per file that `screenshots` names. |
 | `/files` | `jnt:folder` | Always present. |
-| `/files/<file>` | `jnt:file` | One per file the description or a tab shows, under its base name. |
+| `/files/<file>` | `jnt:file` | One per file a description or a tab shows, under its base name. |
 | `/tabs` | `jnt:forgeTabs` | Always present. |
-| `/tabs/<name>` | `jnt:forgeTab` | One per tab of the `## Tabs` section, named after its title in lowercase, with the title as `jcr:title` and the file rendered to HTML as `content`. |
+| `/tabs/<name>` | `jnt:forgeTab` | One per object of `tabs`, named after its title in lowercase, with the title as `jcr:title` and the file rendered to HTML as `content`. |
+| `/video` | `jnt:videostreaming` | Present when `video` names one, with the `provider` and the `identifier` read from the URL. |
 
 | Property of `jnt:forgeModule` | Source |
 |---|---|
-| `jcr:title` | `title` |
+| `jcr:title` | `title`, or the one of the translation of the language. |
 | `groupId` | `groupId` |
-| `description` | The Markdown body of `STORE.md` without its `## Versions` section, rendered to HTML. A relative image or link points to the file served under `/files`. |
-| `license` | `license` |
+| `description` | The file that `description` names, or the one of the translation of the language, rendered to HTML. A relative image or link points to the file served under `/files`. |
+| `license` | `license`, or the one of the translation of the language. |
 | `authorURL`, `authorEmail` | `authorUrl`, `authorEmail` |
+| `j:defaultCategory` | The categories of the store that `categories` names. |
+| `j:tagList` | `tags` |
 | `codeRepository` | The URL of the repository. |
 | `published` | `true`. A git-backed module is published by its registration. |
 | `status` | `community`. |
@@ -155,21 +201,26 @@ The data source serves one module per registration. The root of the provider is 
 
 | Property of `jnt:forgeModuleVersion` | Source |
 |---|---|
-| `versionNumber` | The text of the link in the `## Versions` section. |
-| `url` | `artifact` of `VERSION.md`. |
-| `changeLog` | The release notes, rendered to HTML. A relative link points to the file served beside the version. |
-| `references` | `dependencies` of `VERSION.md`, or of `STORE.md`. |
-| `uploadDate` | `date` of `VERSION.md`, or the date of the tip of the store branch. |
-| `published` | `true` when `VERSION.md` does not say `disabled: true` and the validation of the version approves it (`validation.md`), `false` otherwise. |
-| `tag`, `tagUrl`, `changelogUrl` | `tag` of `VERSION.md`, and the pages of the tag and of the changelog, named or derived. The storefront links them from the version. |
-
-The i18n properties (`description`, `license`) hold the same value in every language.
+| `versionNumber` | `version` |
+| `url` | `artifact` |
+| `sha256` | `sha256` |
+| `changeLog` | The file that `notes` names, rendered to HTML. A relative link points to the file served beside the version. |
+| `references` | `dependencies` of the version, or of the module. |
+| `uploadDate` | `date`, or the date of the tip of the store branch. |
+| `published` | `true` when the version is not disabled and its validation approves it (`validation.md`), `false` otherwise. |
+| `tag`, `tagUrl`, `changelogUrl` | `tag`, and the pages of the tag and of the changelog, named or derived. The storefront links them from the version. |
 
 The node identifiers are the paths inside the provider, so they are stable across restarts and
 refreshes. The provider is read-only and nothing overrides what the repository says: the store
 attaches no local property and no access control to a git-backed node. What the store will keep
 beside a git-backed module, such as the approval and the verification verdicts, lives in the
 registration.
+
+A JCR-SQL2 query reaches a git-backed module as it reaches any other: the data source filters
+its nodes by the node type, the path and the constraint of the query. It evaluates the
+comparisons `=`, `<>` and `LIKE` on a property, on `LOWER()`, `UPPER()` and `LOCALNAME()`,
+`CONTAINS()`, and `AND`, `OR` and `NOT`. That covers the text search and the category filter of
+the storefront.
 
 ## Registration
 
@@ -247,7 +298,7 @@ states, and a version reaches the public once approved. Two entry points trigger
 ## Downloads
 
 The storefront links a version of a git-backed module to the artefact URL its version node
-declares, the one `VERSION.md` gives, so a visitor downloads from the repository's own host and
+declares, the `artifact` of `store.json`, so a visitor downloads from the repository's own host and
 nothing passes through the store. A version without a declared URL keeps the proxy link below.
 
 The catalogue JSON that Jahia servers read builds the download URL of every version from the
@@ -258,6 +309,12 @@ The proxy resolves these coordinates to the version node of the site. When that 
 `url` and an external provider serves the module, the proxy streams the artefact from that URL
 without credentials. Otherwise it streams it from the Maven repository of the site, as before. A
 Jahia server therefore needs no change to install a git-backed module.
+
+When the version states a `sha256`, the proxy reads the artefact whole, computes its SHA-256 and
+serves it only when the two are equal. An artefact that changed since the release answers
+`502 Bad Gateway`, and the log of the store names the two values. The direct link of the
+storefront leaves the store, so the store cannot check it: a visitor checks that download
+against the `sha256` of the repository.
 
 ## The configuration and the cache
 

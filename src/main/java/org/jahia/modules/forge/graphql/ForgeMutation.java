@@ -32,7 +32,7 @@ public class ForgeMutation {
 
     @GraphQLField
     @GraphQLName("registerGitModule")
-    @GraphQLDescription("Register a git-backed module: the repository is read first, and one that fails the STORE.md contract is refused with the reason")
+    @GraphQLDescription("Register a git-backed module: the repository is read first, and one that fails the store.json contract is refused with the reason")
     public GqlGitModule registerGitModule(
             @GraphQLName("siteKey") @GraphQLNonNull final String siteKey,
             @GraphQLName("gitUrl") @GraphQLNonNull @GraphQLDescription("The HTTP URL of the repository") final String gitUrl) {

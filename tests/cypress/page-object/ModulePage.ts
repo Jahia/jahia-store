@@ -55,6 +55,12 @@ export class ModulePage {
         return this;
     }
 
+    /** The overview embeds the video of the module, from YouTube. */
+    expectYoutubeVideo(identifier: string): ModulePage {
+        cy.get(`iframe[src*="youtube.com/embed/${identifier}"]`).should('exist');
+        return this;
+    }
+
     tab(title: string): ModuleTab {
         return new ModuleTab(title);
     }

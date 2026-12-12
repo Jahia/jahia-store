@@ -1,0 +1,2 @@
+- The SupportedStackJSModules probe uses javascript-modules.
+- The SearchIndex YELLOW threshold is raised from 5 s to 10 s.

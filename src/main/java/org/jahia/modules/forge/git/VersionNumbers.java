@@ -26,7 +26,7 @@ package org.jahia.modules.forge.git;
 import java.util.Comparator;
 import java.util.regex.Pattern;
 
-/** What a version number of {@code STORE.md} may be, and how two of them order. */
+/** What a version number of {@code store.json} may be, and how two of them order. */
 public final class VersionNumbers {
 
     /** A Maven version: it starts with a digit and holds letters, digits, '.', '_' and '-'. */

@@ -3,10 +3,12 @@ import {GitModule, GitRepositoryInJahia, gitModulesOf, storeBranchSetting, store
 import {MyModulesPage} from '../page-object/MyModulesPage';
 import {ModulePage} from '../page-object/ModulePage';
 import {Catalogue} from '../page-object/Catalogue';
+import {Storefront} from '../page-object/Storefront';
+import {DocumentNode} from 'graphql';
 
 /**
  * A module read from a git repository (docs/git-backed-modules.md): a store developer registers
- * the repository, the store serves the module from its STORE.md and its version files, and
+ * the repository, the store serves the module from its store.json and the Markdown files it names, and
  * nothing is edited in the store. The repository is served by Jahia itself, from the files of
  * the site, so the suite needs no git host.
  *
@@ -20,14 +22,23 @@ describe('A module read from a git repository', () => {
     let storeBranchBefore = '';
     const islandBundle = '/modules/jahia-store-template/dist/client/components/forge/GitRefreshButton.client.tsx.js';
 
+    const addNodeDoc: DocumentNode = require('graphql-tag/loader!../fixtures/graphql/mutation/addNodeForTest.graphql');
+    const setRootCategoryDoc: DocumentNode = require('graphql-tag/loader!../fixtures/graphql/mutation/setRootCategory.graphql');
+    const addCategoryDoc: DocumentNode = require('graphql-tag/loader!../fixtures/graphql/mutation/addForgeCategory.graphql');
+    // The categories of the store, by name: the module names the first one and never the second.
+    const categories: Record<string, string> = {};
+
     const artifact = (version: string): string => `https://downloads.example.com/cy-git-module/cy-git-module-${version}.jar`;
 
     const sampleModule: GitModule = {
         name: 'cy-git-module',
         groupId: 'org.example.modules',
         title: 'Cypress Git Module',
-        description: 'A module whose **description, versions and artefacts** live in a git repository. ![Overview](store/overview.png)',
+        description: 'A module whose **description, versions and artefacts** live in a git repository. ![Overview](overview.png)',
         iconFile: 'assets/icon.png',
+        video: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+        categories: ['monitoring', 'a-category-the-store-lacks'],
+        tags: ['probes', 'health'],
         tabs: {
             Installation: 'Drop the jar in the **modules** folder of Jahia.',
             License: 'MIT, in full.'
@@ -77,6 +88,17 @@ describe('A module read from a git repository', () => {
         createSite(siteKey, {languages: 'en', templateSet: 'jahia-store-template', serverName: 'gitstore.local', locale: 'en'});
         createUser(developer.username, developer.password);
         grantRoles(`/sites/${siteKey}`, ['store-developer'], developer.username, 'USER');
+        // The categories exist before the site is published, so the live workspace holds them too.
+        cy.apollo({mutation: addNodeDoc, variables: {parentPath: `/sites/${siteKey}`, name: 'store-categories', primaryNodeType: 'jnt:category'}})
+            .then(result => {
+                cy.apollo({mutation: setRootCategoryDoc, variables: {siteKey, rootCategoryUuid: result.data.jcr.addNode.node.uuid}});
+            });
+        for (const name of ['monitoring', 'reporting']) {
+            cy.apollo({mutation: addCategoryDoc, variables: {siteKey, name}}).then(result => {
+                categories[name] = result.data.forge.addCategory;
+            });
+        }
+
         publishAndWaitJobEnding(`/sites/${siteKey}`, ['en']);
         repository.publish(filesWithOverview(sampleModule));
     });
@@ -101,19 +123,35 @@ describe('A module read from a git repository', () => {
         });
     });
 
-    it('the page of the module shows what STORE.md says: the icon, the overview with its image, the tabs, and the download of the newest released version', () => {
+    it('the page of the module shows what store.json says: the icon, the overview with its image, the tabs, and the download of the newest released version', () => {
         cy.logout();
         ModulePage.visit(siteKey, sampleModule.name)
             .expectTitle(sampleModule.title)
             .expectIcon()
             .expectOverview('live in a git repository')
             .expectOverviewImage('overview.png')
+            .expectYoutubeVideo('dQw4w9WgXcQ')
             .expectDownloadOf('1.1.0', artifact('1.1.0'))
             .expectNoControls()
             .tab('Installation')
             .open()
             .expectContent('Drop the jar in the modules folder');
         ModulePage.visit(siteKey, sampleModule.name).tab('License').open().expectContent('MIT, in full');
+    });
+
+    it('the storefront finds the module by a word of its title and by the category it names, and by no other', () => {
+        cy.logout();
+        Storefront.visit(siteKey).expectModule(sampleModule.title);
+        Storefront.visit(siteKey, {terms: 'cypress git'}).expectModule(sampleModule.title);
+        Storefront.visit(siteKey, {terms: 'no module says this'}).expectNoModule(sampleModule.title);
+        cy.then(() => {
+            Storefront.visit(siteKey, {categories: [categories.monitoring]})
+                .expectCategory(categories.monitoring)
+                .expectModule(sampleModule.title);
+            Storefront.visit(siteKey, {categories: [categories.reporting]})
+                .expectCategory(categories.reporting)
+                .expectNoModule(sampleModule.title);
+        });
     });
 
     it('a visitor sees the released versions only, each with its notes, its artefact, its tag and its changelog', () => {
@@ -152,9 +190,9 @@ describe('A module read from a git repository', () => {
 
     it('a repository that fails the contract is refused with the reason', () => {
         cy.login();
-        new GitRepositoryInJahia(siteKey, 'broken-module').publish({'README.md': 'No STORE.md here.\n'});
+        new GitRepositoryInJahia(siteKey, 'broken-module').publish({'README.md': 'No store.json here.\n'});
         cy.login(developer.username, developer.password);
-        MyModulesPage.visit(siteKey).registerRepositoryRefused(new GitRepositoryInJahia(siteKey, 'broken-module').url(), 'STORE.md');
+        MyModulesPage.visit(siteKey).registerRepositoryRefused(new GitRepositoryInJahia(siteKey, 'broken-module').url(), 'store.json');
     });
 
     it('the developer removes the module from the store, and the repository is untouched', () => {

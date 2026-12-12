@@ -33,10 +33,12 @@ import org.jahia.exceptions.JahiaException;
 import org.jahia.exceptions.JahiaInitializationException;
 import org.jahia.modules.external.ExternalContentStoreProvider;
 import org.jahia.modules.external.ExternalContentStoreProviderFactory;
+import org.jahia.modules.forge.settings.ForgeSettingsService;
 import org.jahia.modules.forge.validation.ValidationService;
 import org.jahia.services.content.JCRNodeWrapper;
 import org.jahia.services.content.JCRSessionFactory;
 import org.jahia.services.content.JCRStoreProvider;
+import org.jahia.services.content.JCRTemplate;
 import org.jahia.services.content.ProviderFactory;
 import org.jahia.services.sites.JahiaSite;
 import org.jahia.services.sites.JahiaSitesService;
@@ -70,6 +72,9 @@ public class GitStoreProviderFactory implements ProviderFactory {
     @Reference
     private ValidationService validationService;
 
+    @Reference
+    private ForgeSettingsService forgeSettingsService;
+
     @Override
     public String getNodeTypeName() {
         return NODE_TYPE;
@@ -92,6 +97,7 @@ public class GitStoreProviderFactory implements ProviderFactory {
         String siteKey = StringUtils.substringBetween(path, JahiaSitesService.SITES_JCR_PATH + "/", "/");
         String moduleName = StringUtils.substringAfterLast(path, "/");
         dataSource.setPublicationGate(version -> validationService.mayPublish(siteKey, moduleName, version));
+        dataSource.setCategoryResolver(name -> categoryId(siteKey, name));
 
         ExternalContentStoreProvider provider = externalContentStoreProviderFactory.newProvider();
         provider.setKey(mountPoint.getIdentifier());
@@ -106,6 +112,32 @@ public class GitStoreProviderFactory implements ProviderFactory {
         }
         LOGGER.info("Mounted the git-backed module of {} at {}", url, path);
         return provider;
+    }
+
+    /**
+     * The identifier of the category of the store that a repository names: a child of the root
+     * category of the site whose node name or title, in any case, is the name. Null when the site
+     * has no root category or no such child.
+     */
+    private String categoryId(String siteKey, String name) {
+        try {
+            String rootId = forgeSettingsService.get(siteKey).getRootCategoryUuid();
+            if (StringUtils.isBlank(rootId)) {
+                return null;
+            }
+            return JCRTemplate.getInstance().doExecuteWithSystemSession(session -> {
+                for (JCRNodeWrapper category : session.getNodeByIdentifier(rootId).getNodes()) {
+                    if (category.isNodeType("jnt:category") && (name.equalsIgnoreCase(category.getName())
+                            || name.equalsIgnoreCase(category.getDisplayableName()))) {
+                        return category.getIdentifier();
+                    }
+                }
+                return null;
+            });
+        } catch (RepositoryException e) {
+            LOGGER.warn("Cannot read the categories of the site {}: {}", siteKey, e.getMessage());
+            return null;
+        }
     }
 
     private static String optional(JCRNodeWrapper node, String property) throws RepositoryException {

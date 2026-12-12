@@ -26,6 +26,7 @@ package org.jahia.modules.forge.git;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 /**
  * What the store knows of a git-backed module at one point in time: the manifest, the description
@@ -34,11 +35,11 @@ import java.util.List;
  */
 public final class GitModule {
 
-    /** One version: its manifest, its release notes rendered, and the files of its folder. */
+    /** One version: its entry of {@code store.json}, its release notes rendered, and the files beside its notes. */
     public static final class Version {
         private final String number;
-        private final String folder;
         private final String artifactUrl;
+        private final String sha256;
         private final boolean disabled;
         private final String tag;
         private final String tagUrl;
@@ -49,11 +50,12 @@ public final class GitModule {
         private final Instant date;
         private final List<GitFile> files;
 
-        Version(String number, String folder, String artifactUrl, boolean disabled, String tag, String tagUrl, String changelogUrl,
+        @SuppressWarnings("java:S107")
+        Version(String number, String artifactUrl, String sha256, boolean disabled, String tag, String tagUrl, String changelogUrl,
                 String notesHtml, String requiredVersion, List<String> dependencies, Instant date, List<GitFile> files) {
             this.number = number;
-            this.folder = folder;
             this.artifactUrl = artifactUrl;
+            this.sha256 = sha256;
             this.disabled = disabled;
             this.tag = tag;
             this.tagUrl = tagUrl;
@@ -69,16 +71,16 @@ public final class GitModule {
             return number;
         }
 
-        /** The folder of the version inside the repository. */
-        public String getFolder() {
-            return folder;
-        }
-
         public String getArtifactUrl() {
             return artifactUrl;
         }
 
-        /** True when the version file disables the version: served unpublished, for the editors of the module only. */
+        /** The SHA-256 the repository states for the artefact, in lowercase hexadecimal, or null. */
+        public String getSha256() {
+            return sha256;
+        }
+
+        /** True when the repository disables the version: served unpublished, for the editors of the module only. */
         public boolean isDisabled() {
             return disabled;
         }
@@ -115,7 +117,7 @@ public final class GitModule {
             return date;
         }
 
-        /** The files of the folder served beside the version, other than its Markdown files. */
+        /** The files of the folder of the release notes, served beside the version, other than its Markdown files. */
         public List<GitFile> getFiles() {
             return files;
         }
@@ -128,17 +130,24 @@ public final class GitModule {
     /** One tab of the page of the module: its title, its node name and its content rendered. */
     public static final class Tab {
         private final String title;
+        private final Map<String, String> translatedTitles;
         private final String name;
         private final String contentHtml;
 
-        Tab(String title, String name, String contentHtml) {
+        Tab(String title, Map<String, String> translatedTitles, String name, String contentHtml) {
             this.title = title;
+            this.translatedTitles = translatedTitles;
             this.name = name;
             this.contentHtml = contentHtml;
         }
 
         public String getTitle() {
             return title;
+        }
+
+        /** The title in a language, which is the title of the tab when the language does not translate it. */
+        public String getTitle(String language) {
+            return translatedTitles.getOrDefault(language, title);
         }
 
         /** The node name of the tab: the title in lowercase with every run of other characters as one dash. */
@@ -160,6 +169,7 @@ public final class GitModule {
     private final String branch;
     private final StoreManifest manifest;
     private final String descriptionHtml;
+    private final Map<String, String> translatedDescriptionsHtml;
     private final List<GitFile> files;
     private final List<Tab> tabs;
     private final List<Version> versions;
@@ -167,12 +177,16 @@ public final class GitModule {
     private final List<GitFile> screenshots;
     private final Instant readAt;
 
-    GitModule(String repositoryUrl, String branch, StoreManifest manifest, String descriptionHtml, List<GitFile> files,
+    @SuppressWarnings("java:S107")
+    GitModule(String repositoryUrl, String branch, StoreManifest manifest, String descriptionHtml,
+              Map<String, String> translatedDescriptionsHtml, List<GitFile> files,
               List<Tab> tabs, List<Version> versions, GitFile icon, List<GitFile> screenshots) {
         this.repositoryUrl = repositoryUrl;
         this.branch = branch;
         this.manifest = manifest;
         this.descriptionHtml = descriptionHtml;
+        this.translatedDescriptionsHtml = translatedDescriptionsHtml == null ? Collections.emptyMap()
+                : Collections.unmodifiableMap(translatedDescriptionsHtml);
         this.files = files == null ? Collections.emptyList() : Collections.unmodifiableList(files);
         this.tabs = tabs == null ? Collections.emptyList() : Collections.unmodifiableList(tabs);
         this.versions = Collections.unmodifiableList(versions);
@@ -203,17 +217,34 @@ public final class GitModule {
         return manifest;
     }
 
-    /** The description rendered to HTML, its relative images and links pointing at {@link #getFiles()}. */
+    /** The description rendered to HTML, its relative images and links pointing at {@link #getFiles()}; null when the module has none. */
     public String getDescriptionHtml() {
         return descriptionHtml;
     }
 
-    /** The files the description shows, served under the {@code files} folder of the module. */
+    /** The description in a language, which is the description of the module when the language does not translate it. */
+    public String getDescriptionHtml(String language) {
+        return translatedDescriptionsHtml.getOrDefault(language, descriptionHtml);
+    }
+
+    /** The title in a language, which is the title of the module when the language does not translate it. */
+    public String getTitle(String language) {
+        StoreManifest.Translation translation = manifest.getTranslations().get(language);
+        return translation == null || translation.getTitle() == null ? manifest.getTitle() : translation.getTitle();
+    }
+
+    /** The license in a language, which is the license of the module when the language does not translate it. */
+    public String getLicense(String language) {
+        StoreManifest.Translation translation = manifest.getTranslations().get(language);
+        return translation == null || translation.getLicense() == null ? manifest.getLicense() : translation.getLicense();
+    }
+
+    /** The files the descriptions and the tabs show, served under the {@code files} folder of the module. */
     public List<GitFile> getFiles() {
         return files;
     }
 
-    /** The tabs of the {@code ## Tabs} section, in the order of the file. */
+    /** The tabs, in the order of {@code store.json}. */
     public List<Tab> getTabs() {
         return tabs;
     }

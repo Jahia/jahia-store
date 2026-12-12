@@ -72,7 +72,7 @@
  // The files the description shows, which a git-backed module reads from its repository.
  + files (jnt:folder)
  // The tabs of the page of the module beyond the built-in ones, which a git-backed module reads
- // from the Markdown files its STORE.md lists (docs/git-backed-modules.md).
+ // from the Markdown files its store.json lists (docs/git-backed-modules.md).
  + tabs (jnt:forgeTabs)
  + * (jnt:forgeModuleVersion)
 
@@ -118,6 +118,8 @@
  - tag (string) indexed=no
  - tagUrl (string) indexed=no
  - changelogUrl (string) indexed=no
+ // The SHA-256 a git-backed version states for its artefact, which the Maven proxy checks.
+ - sha256 (string) indexed=no
  + * (jnt:file)
 
 [jnt:forgePackageVersion] > jnt:content, jmix:editorialContent, jmix:forge
@@ -198,7 +200,7 @@
 [jnt:gitStoreMountPoint] > jnt:mountPoint
  - j:gitUrl (string) mandatory nofulltext
  - j:registeredBy (string) nofulltext
- // Unused: the store branch is a module setting and versions are listed by STORE.md. Jahia
+ // Unused: the store branch is a module setting and versions are listed by store.json. Jahia
  // refuses to drop a property from a deployed definition, so the two stay, never read nor written.
  - j:tagPattern (string) nofulltext hidden
  - j:branch (string) nofulltext hidden

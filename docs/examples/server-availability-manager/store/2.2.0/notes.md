@@ -1,0 +1,1 @@
+- Added a probe for the module definition checks.

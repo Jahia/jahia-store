@@ -1,0 +1,1 @@
+- Fixed the ClusterConsistency probe when a cluster node does not respond.
