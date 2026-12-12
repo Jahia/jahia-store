@@ -240,8 +240,10 @@ describe('Richtext on a module page is shown and saved up to its maximum length 
         setEditorData(scope, tooLong);
         versionCard(SHORT_VERSION).find(scope).contains('button', /^Save$/).click();
 
-        versionCard(SHORT_VERSION).find('[data-changelog-too-long]', {timeout: 20000})
+        // A save that went through would reload the page and close the popup.
+        cy.get('[data-versions-dialog][open] [data-changelog-too-long]', {timeout: 20000})
             .should('be.visible').and('contain.text', String(MAX_CHANGELOG_LENGTH));
+        versionCard(SHORT_VERSION).find('[data-changelog-too-long]').should('exist');
         storedValue(versionPath(SHORT_VERSION), 'changeLog').should('equal', stored);
 
         // Positive control: a changelog under the maximum is saved.
