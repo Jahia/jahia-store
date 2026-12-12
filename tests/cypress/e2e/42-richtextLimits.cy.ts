@@ -108,10 +108,14 @@ describe('Richtext on a module page is shown and saved up to its maximum length 
         cy.get('[data-versions-dialog][open]', {timeout: 20000}).should('be.visible');
     };
 
-    /** Put this HTML into the ready CKEditor found under the scope, as if typed. */
+    /**
+     * Put this HTML into the ready CKEditor found under the scope, as if typed. The editor fires the same
+     * change event as for typing. No visibility check: an editor holding a long value is taller than the
+     * Versions popup, so its centre is out of view there.
+     */
     const setEditorData = (scope: string, html: string) => {
         cy.get(`${scope} [data-ckeditor-state="ready"] .ck-editor__editable`, {timeout: 30000})
-            .should('be.visible')
+            .should('have.length', 1)
             .then($editable => {
                 const editable = $editable[0] as HTMLElement & {ckeditorInstance: {setData: (data: string) => void}};
                 editable.ckeditorInstance.setData(html);
