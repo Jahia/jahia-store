@@ -26,8 +26,10 @@ The `tests/` harness (`@jahia/cypress`) provisions Jahia + Nexus, installs the
 ## Manage a store at git level
 
 A module can live in its own git repository instead of being uploaded: the store reads a
-`STORE.md` and one folder per version from one branch of the repository, and serves them as a
-read-only module, with its versions, its icon, its screenshots and its tabs.
+`store.json` and the Markdown files it names from one branch of the repository, and serves them
+as a read-only module, with its versions, its icon, its screenshots, its video and its tabs.
+[`docs/store-data-guide.md`](docs/store-data-guide.md) shows a maintainer how to add the store
+data to a repository and how to release a version,
 [`docs/git-backed-modules.md`](docs/git-backed-modules.md) is the contract of the repository,
 and [`docs/examples/server-availability-manager/`](docs/examples/server-availability-manager/)
 holds the store data of one real module written to it. A version reaches the public once the
@@ -54,7 +56,7 @@ curl --fail --user "$STORE_USER:$STORE_PASSWORD" \
 ### Refresh an existing module
 
 The store reads the repository once and serves that reading until a refresh: after a release
-that adds a version folder, or a change of `STORE.md`, call the refresh, from the release
+that adds a version, or any other change of `store.json` or of a file it names, call the refresh, from the release
 workflow of the repository for instance. A version the store never saw is validated on the
 way. [Refresh](docs/git-backed-modules.md#refresh) states who may call it and what it answers.
 
