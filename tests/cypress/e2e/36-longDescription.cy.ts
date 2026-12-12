@@ -2,8 +2,9 @@ import {DocumentNode} from 'graphql';
 import {createSite, deleteSite, publishAndWaitJobEnding} from '@jahia/cypress';
 
 /**
- * A module page with a very long description (well over 256 KiB of ordinary paragraphs) answers in
- * normal time and shows the description up to the maximum length, ending on a whole paragraph.
+ * A module page with a very long description (well over 64 KiB of ordinary paragraphs) answers in
+ * normal time and shows the description up to the maximum length, 64 KiB, ending on a whole paragraph
+ * (SEC-863).
  *
  * Each paragraph carries its number, so the test can tell the first one, the last one and a
  * paragraph cut in the middle apart. The page is read in live as a guest, the way the store
@@ -23,8 +24,8 @@ describe('A module page with a very long description', () => {
     const MODULE_TITLE = 'Handbook Module';
     const detailLive = `/cms/render/live/en${repositoryPath}/${MODULE}.html`;
 
-    /** Longest richtext a page shows, in characters. */
-    const MAX_SHOWN_LENGTH = 256 * 1024;
+    /** Longest richtext field a page shows, in characters. */
+    const MAX_SHOWN_LENGTH = 64 * 1024;
     /** Size of the stored description, comfortably above the maximum. */
     const STORED_MIN_LENGTH = 300 * 1024;
     /** A page that takes longer than this to answer is not normal. */
@@ -101,7 +102,8 @@ describe('A module page with a very long description', () => {
 
             // The beginning of the description is shown, as typed.
             expect(paragraphs[0], 'first paragraph').to.equal(`${paragraphLabel(1)}: ${PARAGRAPH_TEXT}`);
-            expect(paragraphs.length, 'paragraphs shown').to.be.greaterThan(PARAGRAPH_COUNT / 2);
+            // Every paragraph has the same length, so the whole paragraphs that fit are shown, no fewer.
+            expect(paragraphs.length, 'paragraphs shown').to.equal(Math.floor(MAX_SHOWN_LENGTH / paragraph(1).length));
 
             // It ends on a whole paragraph, and no markup shows as text.
             expect(paragraphs[paragraphs.length - 1], 'last paragraph shown').to.match(WHOLE_PARAGRAPH);
