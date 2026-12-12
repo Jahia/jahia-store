@@ -1,0 +1,2 @@
+- Added a message node that explains the state of a probe.
+- Fixed the access to /modules/healthcheck, and improved the ModuleState probe.

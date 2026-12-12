@@ -61,39 +61,39 @@ class GitStoreDataSourceTest {
     private static final BiPredicate<String, String> TYPES = (type, queried) -> type.equals(queried)
             || ("jmix:forgeElement".equals(queried) && "jnt:forgeModule".equals(type));
 
-    private static final String STORE_MD = "---\n"
-            + "name: sample\n"
-            + "groupId: org.example\n"
-            + "title: Sample Module\n"
-            + "icon: store/icon.png\n"
-            + "screenshots:\n"
-            + "  - store/shot.png\n"
-            + "license: MIT\n"
-            + "requiredVersion: 8.2.0.0\n"
-            + "dependencies:\n"
-            + "  - default\n"
-            + "---\n"
-            + "A **sample** module. ![Overview](store/overview.svg)\n"
-            + "\n"
-            + "## Versions\n"
-            + "\n"
-            + "- [1.1.0](store/1.1.0)\n"
-            + "- [1.0.0](store/1.0.0)\n"
-            + "- [0.9.0](store/0.9.0)\n"
-            + "\n"
-            + "## Tabs\n"
-            + "\n"
-            + "- [How to install](store/install.md)\n"
-            + "- [License](store/license.md)\n";
+    private static final String SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 
-    private static String version(String artifact, String date, String requiredVersion, boolean disabled, String notes) {
-        return "---\n"
-                + "artifact: " + artifact + "\n"
-                + (date == null ? "" : "date: " + date + "\n")
-                + (requiredVersion == null ? "" : "requiredVersion: " + requiredVersion + "\n")
-                + (disabled ? "disabled: true\n" : "")
-                + "---\n"
-                + notes;
+    private static final String V_1_1_0 = "{\"version\": \"1.1.0\", \"artifact\": \"https://example.com/new/{version}.jar\", \"sha256\": \"" + SHA256
+            + "\", \"date\": \"2026-03-04\", \"requiredVersion\": \"8.2.1.0\", \"tag\": \"v1.1.0\","
+            + " \"tagUrl\": \"https://example.com/tags/v1.1.0\", \"notes\": \"store/1.1.0/notes.md\"}";
+    private static final String V_1_0_0 = "{\"version\": \"1.0.0\", \"artifact\": \"https://example.com/old/1.0.0.jar\","
+            + " \"date\": \"2025-01-02\", \"notes\": \"store/1.0.0/notes.md\"}";
+    private static final String V_0_9_0 = "{\"version\": \"0.9.0\", \"artifact\": \"https://example.com/old/0.9.0.jar\","
+            + " \"date\": \"2024-01-02\", \"disabled\": true}";
+    private static final String TABS = "  \"tabs\": [\n"
+            + "    {\"title\": \"How to install\", \"file\": \"store/install.md\", \"translations\": {\"fr\": {\"title\": \"Mise en place\"}}},\n"
+            + "    {\"title\": \"License\", \"file\": \"store/license.md\"}\n"
+            + "  ],\n";
+
+    /** A {@code store.json} with the versions and the tabs given, each already written as JSON. */
+    private static String storeJson(String tabs, String... versions) {
+        return "{\n"
+                + "  \"name\": \"sample\",\n"
+                + "  \"groupId\": \"org.example\",\n"
+                + "  \"title\": \"Sample Module\",\n"
+                + "  \"description\": \"store/description.md\",\n"
+                + "  \"icon\": \"store/icon.png\",\n"
+                + "  \"screenshots\": [\"store/shot.png\"],\n"
+                + "  \"video\": \"https://vimeo.com/76979871\",\n"
+                + "  \"license\": \"MIT\",\n"
+                + "  \"categories\": [\"Administration\", \"Unknown\"],\n"
+                + "  \"tags\": [\"monitoring\", \"health\"],\n"
+                + "  \"requiredVersion\": \"8.2.0.0\",\n"
+                + "  \"dependencies\": [\"default\"],\n"
+                + tabs
+                + "  \"translations\": {\"fr\": {\"title\": \"Module exemple\", \"description\": \"store/description.fr.md\"}},\n"
+                + "  \"versions\": [" + String.join(",\n    ", versions) + "]\n"
+                + "}\n";
     }
 
     @BeforeAll
@@ -101,24 +101,21 @@ class GitStoreDataSourceTest {
         work = tmp.resolve("work");
         Files.createDirectories(work.resolve("store/1.0.0"));
         Files.createDirectories(work.resolve("store/1.1.0"));
-        Files.createDirectories(work.resolve("store/0.9.0"));
         cacheDir = tmp.resolve("cache").toFile();
         try (Git git = Git.init().setDirectory(work.toFile()).setInitialBranch("main").call()) {
-            write(work, "STORE.md", STORE_MD);
+            write(work, "store.json", storeJson(TABS, V_1_1_0, V_1_0_0, V_0_9_0));
+            write(work, "store/description.md", "A **sample** module. ![Overview](overview.svg)\n");
+            write(work, "store/description.fr.md", "Un module **exemple**.\n");
             Files.write(work.resolve("store/icon.png"), new byte[]{(byte) 0x89, 'P', 'N', 'G'});
             Files.write(work.resolve("store/shot.png"), new byte[]{(byte) 0x89, 'P', 'N', 'G', 1});
             write(work, "store/overview.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"/>");
             write(work, "store/install.md", "Drop the **jar** in. ![Steps](install.png)\n");
             Files.write(work.resolve("store/install.png"), new byte[]{(byte) 0x89, 'P', 'N', 'G', 3});
             write(work, "store/license.md", "MIT, in full.\n");
-            write(work, "store/1.0.0/VERSION.md", version("https://example.com/old/1.0.0.jar", "2025-01-02", null, false, ""));
-            write(work, "store/1.0.0/CHANGELOG.md", "- first\n");
-            write(work, "store/1.1.0/VERSION.md", version("https://example.com/new/{version}.jar", "2026-03-04", "8.2.1.0", false,
-                    "- second ![shot](shot-1.1.0.png)\n").replaceFirst("---\n", "---\ntag: v1.1.0\ntagUrl: https://example.com/tags/v1.1.0\n"));
+            write(work, "store/1.0.0/notes.md", "- first\n");
+            write(work, "store/1.1.0/notes.md", "- second ![shot](shot-1.1.0.png)\n");
             Files.write(work.resolve("store/1.1.0/shot-1.1.0.png"), new byte[]{(byte) 0x89, 'P', 'N', 'G', 2});
-            write(work, "store/0.9.0/VERSION.md", version("https://example.com/old/0.9.0.jar", "2024-01-02", null, true, "- disabled\n"));
-            git.add().addFilepattern(".").call();
-            git.commit().setSign(false).setMessage("store data").setAuthor("t", "t@example.com").setCommitter("t", "t@example.com").call();
+            commit(git, "store data");
         }
         url = work.toUri().toString();
     }
@@ -127,13 +124,20 @@ class GitStoreDataSourceTest {
         Files.write(dir.resolve(name), content.getBytes(StandardCharsets.UTF_8));
     }
 
+    private static void commit(Git git, String message) throws Exception {
+        git.add().addFilepattern(".").call();
+        git.commit().setSign(false).setMessage(message).setAuthor("t", "t@example.com").setCommitter("t", "t@example.com").call();
+    }
+
     private static GitStoreDataSource dataSource() throws Exception {
-        return new GitStoreDataSource(new GitRepositoryReader(cacheDir, url), null, new HashSet<>(Arrays.asList("en", "fr")),
+        GitStoreDataSource ds = new GitStoreDataSource(new GitRepositoryReader(cacheDir, url), null, new HashSet<>(Arrays.asList("en", "fr")),
                 "/sites/store/contents/modules-repository/sample", "/files/live/sites/store/contents/modules-repository/sample", TYPES);
+        ds.setCategoryResolver(name -> "Administration".equals(name) ? "uuid-of-administration" : null);
+        return ds;
     }
 
     @Test
-    @DisplayName("the root is the module, with its title, groupId and description in every site language")
+    @DisplayName("the root is the module, with its title, groupId, categories and tags")
     void rootIsModule() throws Exception {
         ExternalData root = dataSource().getItemByPath("/");
 
@@ -142,18 +146,46 @@ class GitStoreDataSourceTest {
         assertThat(root.getProperties().get("groupId")).containsExactly("org.example");
         assertThat(root.getProperties().get("published")).containsExactly("true");
         assertThat(root.getProperties().get("codeRepository")).containsExactly(url);
-        assertThat(root.getI18nProperties()).containsKeys("en", "fr");
-        assertThat(root.getI18nProperties().get("fr").get("description")[0]).contains("<strong>sample</strong>").doesNotContain("1.1.0")
-                .contains("src=\"/files/live/sites/store/contents/modules-repository/sample/files/overview.svg\"");
-        assertThat(root.getI18nProperties().get("en")).as("the License tab takes the place of the license field").doesNotContainKey("license");
+        assertThat(root.getProperties().get("j:tagList")).containsExactly("monitoring", "health");
+        assertThat(root.getProperties().get("j:defaultCategory")).as("a category the store does not have is left out")
+                .containsExactly("uuid-of-administration");
     }
 
     @Test
-    @DisplayName("the children are the icon folder, the screenshots list, the files, the tabs and every version, newest first")
+    @DisplayName("a language reads its translation, and the fields of the module where it has none")
+    void translations() throws Exception {
+        GitStoreDataSource ds = dataSource();
+        ExternalData root = ds.getItemByPath("/");
+
+        assertThat(root.getI18nProperties()).containsOnlyKeys("en", "fr");
+        assertThat(root.getI18nProperties().get("en").get("jcr:title")).containsExactly("Sample Module");
+        assertThat(root.getI18nProperties().get("en").get("description")[0]).contains("<strong>sample</strong>")
+                .contains("src=\"/files/live/sites/store/contents/modules-repository/sample/files/overview.svg\"");
+        assertThat(root.getI18nProperties().get("fr").get("jcr:title")).containsExactly("Module exemple");
+        assertThat(root.getI18nProperties().get("fr").get("description")[0]).contains("<strong>exemple</strong>");
+        assertThat(root.getI18nProperties().get("en")).as("the License tab takes the place of the license field").doesNotContainKey("license");
+        assertThat(ds.getI18nPropertyValues("/", "fr", "jcr:title")).containsExactly("Module exemple");
+        assertThat(ds.getI18nPropertyValues("/", "en", "jcr:title")).containsExactly("Sample Module");
+        assertThat(ds.getI18nPropertyValues("/tabs/how-to-install", "fr", "jcr:title")).containsExactly("Mise en place");
+        assertThat(ds.getI18nPropertyValues("/tabs/license", "fr", "jcr:title")).containsExactly("License");
+    }
+
+    @Test
+    @DisplayName("the children are the icon folder, the screenshots list, the files, the tabs, the video and every version, newest first")
     void childrenAreVersionsAndFolders() throws Exception {
         List<String> children = dataSource().getChildren("/");
 
-        assertThat(children).containsExactly("icon", "screenshots", "files", "tabs", "1.1.0", "1.0.0", "0.9.0");
+        assertThat(children).containsExactly("icon", "screenshots", "files", "tabs", "video", "1.1.0", "1.0.0", "0.9.0");
+    }
+
+    @Test
+    @DisplayName("the video is served as a video streaming node with its provider and its identifier")
+    void video() throws Exception {
+        ExternalData video = dataSource().getItemByPath("/video");
+
+        assertThat(video.getType()).isEqualTo("jnt:videostreaming");
+        assertThat(video.getProperties().get("provider")).containsExactly("vimeo");
+        assertThat(video.getProperties().get("identifier")).containsExactly("76979871");
     }
 
     @Test
@@ -183,8 +215,8 @@ class GitStoreDataSourceTest {
     }
 
     @Test
-    @DisplayName("a version reads its VERSION.md: the artefact, the date, the notes and the fields it inherits")
-    void versionReadsItsFolder() throws Exception {
+    @DisplayName("a version reads its entry: the artefact, the checksum, the date, the notes and the fields it inherits")
+    void versionReadsItsEntry() throws Exception {
         GitStoreDataSource ds = dataSource();
         ExternalData old = ds.getItemByPath("/1.0.0");
         ExternalData recent = ds.getItemByPath("/1.1.0");
@@ -194,7 +226,9 @@ class GitStoreDataSourceTest {
         assertThat(old.getProperties().get("changeLog")[0]).contains("first");
         assertThat(old.getProperties().get("uploadDate")[0]).startsWith("2025-01-02");
         assertThat(old.getProperties().get("references")).containsExactly("default");
+        assertThat(old.getProperties()).doesNotContainKey("sha256");
         assertThat(recent.getProperties().get("url")).containsExactly("https://example.com/new/1.1.0.jar");
+        assertThat(recent.getProperties().get("sha256")).containsExactly(SHA256);
         assertThat(recent.getProperties().get("versionNumber")).containsExactly("1.1.0");
         assertThat(recent.getProperties().get("changeLog")[0]).contains("second")
                 .contains("src=\"/files/live/sites/store/contents/modules-repository/sample/1.1.0/shot-1.1.0.png\"");
@@ -203,15 +237,17 @@ class GitStoreDataSourceTest {
         assertThat(recent.getProperties().get("tagUrl")).containsExactly("https://example.com/tags/v1.1.0");
         assertThat(recent.getProperties()).as("the host of a file URL is not known").doesNotContainKey("changelogUrl");
         assertThat(old.getProperties()).doesNotContainKey("tag");
+        assertThat(ds.getItemByPath("/0.9.0").getProperties()).as("a version without notes has no change log").doesNotContainKey("changeLog");
     }
 
     @Test
-    @DisplayName("the files of a version folder are served beside the version")
+    @DisplayName("the files of the folder of the notes are served beside the version")
     void versionFiles() throws Exception {
         GitStoreDataSource ds = dataSource();
 
         assertThat(ds.getChildren("/1.1.0")).containsExactly("shot-1.1.0.png");
         assertThat(ds.getChildren("/1.0.0")).isEmpty();
+        assertThat(ds.getChildren("/0.9.0")).isEmpty();
         ExternalData file = ds.getItemByPath("/1.1.0/shot-1.1.0.png");
         assertThat(file.getType()).isEqualTo("jnt:file");
         assertThat(ds.getItemByPath("/1.1.0/shot-1.1.0.png/jcr:content").getBinaryProperties().get("jcr:data")[0].getSize()).isEqualTo(5);
@@ -246,73 +282,75 @@ class GitStoreDataSourceTest {
     @DisplayName("a reading is kept until a refresh, and a refresh that fails keeps it")
     void refresh() throws Exception {
         Path repo = tmp.resolve("refresh");
-        Files.createDirectories(repo.resolve("store/1.0.0"));
+        Files.createDirectories(repo.resolve("store"));
+        String oldVersion = "{\"version\": \"1.0.0\", \"artifact\": \"https://example.com/1.0.0.jar\"}";
+        String newVersion = "{\"version\": \"1.1.0\", \"artifact\": \"https://example.com/1.1.0.jar\"}";
         try (Git git = Git.init().setDirectory(repo.toFile()).setInitialBranch("main").call()) {
-            write(repo, "STORE.md", withoutTabs(STORE_MD).replace("- [1.1.0](store/1.1.0)\n", "").replace("- [0.9.0](store/0.9.0)\n", ""));
-            write(repo, "store/1.0.0/VERSION.md", version("https://example.com/1.0.0.jar", null, null, false, ""));
-            git.add().addFilepattern(".").call();
-            git.commit().setSign(false).setMessage("1.0.0").setAuthor("t", "t@example.com").setCommitter("t", "t@example.com").call();
+            write(repo, "store.json", storeJson("", oldVersion));
+            write(repo, "store/description.md", "A sample.\n");
+            write(repo, "store/description.fr.md", "Un exemple.\n");
+            commit(git, "1.0.0");
             GitStoreDataSource ds = new GitStoreDataSource(new GitRepositoryReader(tmp.resolve("cache2").toFile(), repo.toUri().toString()),
                     null, Collections.singleton("en"), "/x", null, TYPES);
-            assertThat(ds.getChildren("/")).containsExactly("icon", "screenshots", "files", "tabs", "1.0.0");
+            assertThat(ds.getChildren("/")).containsExactly("icon", "screenshots", "files", "tabs", "video", "1.0.0");
 
-            Files.createDirectories(repo.resolve("store/1.1.0"));
-            write(repo, "STORE.md", withoutTabs(STORE_MD).replace("- [0.9.0](store/0.9.0)\n", ""));
-            write(repo, "store/1.1.0/VERSION.md", version("https://example.com/1.1.0.jar", null, null, false, ""));
-            git.add().addFilepattern(".").call();
-            git.commit().setSign(false).setMessage("1.1.0").setAuthor("t", "t@example.com").setCommitter("t", "t@example.com").call();
-            assertThat(ds.getChildren("/")).as("nothing refreshes on its own").containsExactly("icon", "screenshots", "files", "tabs", "1.0.0");
+            write(repo, "store.json", storeJson("", newVersion, oldVersion));
+            commit(git, "1.1.0");
+            assertThat(ds.getChildren("/")).as("nothing refreshes on its own")
+                    .containsExactly("icon", "screenshots", "files", "tabs", "video", "1.0.0");
             ds.refresh();
-            assertThat(ds.getChildren("/")).containsExactly("icon", "screenshots", "files", "tabs", "1.1.0", "1.0.0");
+            assertThat(ds.getChildren("/")).containsExactly("icon", "screenshots", "files", "tabs", "video", "1.1.0", "1.0.0");
 
-            write(repo, "STORE.md", "no front matter\n");
-            git.add().addFilepattern(".").call();
-            git.commit().setSign(false).setMessage("broken").setAuthor("t", "t@example.com").setCommitter("t", "t@example.com").call();
-            assertThatThrownBy(ds::refresh).isInstanceOf(StoreManifestException.class).hasMessageContaining("front matter");
-            assertThat(ds.getChildren("/")).as("the previous reading stays").containsExactly("icon", "screenshots", "files", "tabs", "1.1.0", "1.0.0");
+            write(repo, "store.json", "not an object\n");
+            commit(git, "broken");
+            assertThatThrownBy(ds::refresh).isInstanceOf(StoreManifestException.class).hasMessageContaining("JSON object");
+            assertThat(ds.getChildren("/")).as("the previous reading stays")
+                    .containsExactly("icon", "screenshots", "files", "tabs", "video", "1.1.0", "1.0.0");
         }
     }
 
     @Test
-    @DisplayName("a repository without STORE.md, or whose version folder lacks its VERSION.md, is refused with the reason")
+    @DisplayName("a repository without store.json, or that names a Markdown file it does not hold, is refused with the reason")
     void refusals() throws Exception {
         Path empty = tmp.resolve("empty");
         Files.createDirectories(empty);
         try (Git git = Git.init().setDirectory(empty.toFile()).setInitialBranch("main").call()) {
             write(empty, "README.md", "nothing");
-            git.add().addFilepattern(".").call();
-            git.commit().setSign(false).setMessage("init").setAuthor("t", "t@example.com").setCommitter("t", "t@example.com").call();
+            commit(git, "init");
         }
-        GitStoreDataSource noManifest = new GitStoreDataSource(new GitRepositoryReader(cacheDir, empty.toUri().toString()), null,
-                Collections.singleton("en"), "/x", null, TYPES);
-        assertThatThrownBy(noManifest::isAvailable).isInstanceOf(RepositoryException.class).hasMessageContaining("STORE.md");
+        assertThatThrownBy(source(empty)::isAvailable).isInstanceOf(RepositoryException.class).hasMessageContaining("store.json");
 
-        Path dangling = tmp.resolve("dangling");
-        Files.createDirectories(dangling);
-        try (Git git = Git.init().setDirectory(dangling.toFile()).setInitialBranch("main").call()) {
-            write(dangling, "STORE.md", withoutTabs(STORE_MD));
-            git.add().addFilepattern(".").call();
-            git.commit().setSign(false).setMessage("init").setAuthor("t", "t@example.com").setCommitter("t", "t@example.com").call();
+        Path noNotes = tmp.resolve("nonotes");
+        Files.createDirectories(noNotes.resolve("store"));
+        try (Git git = Git.init().setDirectory(noNotes.toFile()).setInitialBranch("main").call()) {
+            write(noNotes, "store.json", storeJson("", V_1_1_0));
+            write(noNotes, "store/description.md", "A sample.\n");
+            write(noNotes, "store/description.fr.md", "Un exemple.\n");
+            commit(git, "init");
         }
-        GitStoreDataSource noVersionFile = new GitStoreDataSource(new GitRepositoryReader(cacheDir, dangling.toUri().toString()), null,
-                Collections.singleton("en"), "/x", null, TYPES);
-        assertThatThrownBy(noVersionFile::isAvailable).hasMessageContaining("1.1.0").hasMessageContaining("VERSION.md");
+        assertThatThrownBy(source(noNotes)::isAvailable).hasMessageContaining("1.1.0").hasMessageContaining("store/1.1.0/notes.md");
 
         Path noTabFile = tmp.resolve("notab");
-        Files.createDirectories(noTabFile.resolve("store/1.0.0"));
+        Files.createDirectories(noTabFile.resolve("store"));
         try (Git git = Git.init().setDirectory(noTabFile.toFile()).setInitialBranch("main").call()) {
-            write(noTabFile, "STORE.md", STORE_MD.replace("- [1.1.0](store/1.1.0)\n", "").replace("- [0.9.0](store/0.9.0)\n", ""));
-            write(noTabFile, "store/1.0.0/VERSION.md", version("https://example.com/1.0.0.jar", null, null, false, ""));
-            git.add().addFilepattern(".").call();
-            git.commit().setSign(false).setMessage("init").setAuthor("t", "t@example.com").setCommitter("t", "t@example.com").call();
+            write(noTabFile, "store.json", storeJson(TABS, V_0_9_0));
+            write(noTabFile, "store/description.md", "A sample.\n");
+            write(noTabFile, "store/description.fr.md", "Un exemple.\n");
+            commit(git, "init");
         }
-        GitStoreDataSource missingTab = new GitStoreDataSource(new GitRepositoryReader(cacheDir, noTabFile.toUri().toString()), null,
-                Collections.singleton("en"), "/x", null, TYPES);
-        assertThatThrownBy(missingTab::isAvailable).hasMessageContaining("How to install").hasMessageContaining("store/install.md");
+        assertThatThrownBy(source(noTabFile)::isAvailable).hasMessageContaining("How to install").hasMessageContaining("store/install.md");
+
+        Path noDescription = tmp.resolve("nodescription");
+        Files.createDirectories(noDescription);
+        try (Git git = Git.init().setDirectory(noDescription.toFile()).setInitialBranch("main").call()) {
+            write(noDescription, "store.json", storeJson("", V_0_9_0));
+            commit(git, "init");
+        }
+        assertThatThrownBy(source(noDescription)::isAvailable).hasMessageContaining("description").hasMessageContaining("store/description.md");
     }
 
-    /** The manifest without its Tabs section, for a repository that holds no tab file. */
-    private static String withoutTabs(String storeMd) {
-        return storeMd.substring(0, storeMd.indexOf("## Tabs"));
+    private static GitStoreDataSource source(Path repository) throws Exception {
+        return new GitStoreDataSource(new GitRepositoryReader(cacheDir, repository.toUri().toString()), null,
+                Collections.singleton("en"), "/x", null, TYPES);
     }
 }

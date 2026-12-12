@@ -3,17 +3,19 @@ import {addNode, publishAndWaitJobEnding} from '@jahia/cypress';
 
 /**
  * A module as a git repository holds it (docs/git-backed-modules.md of jahia-store): the fields
- * of STORE.md, the description, the tabs and the versions. `storeFiles` renders it to the files
- * of the repository, so a spec describes a module and never writes Markdown.
+ * of store.json, the description, the tabs and the versions. `storeFiles` renders it to the files
+ * of the repository, so a spec describes a module and never writes JSON nor Markdown.
  */
 export interface GitModuleVersion {
     number: string
     artifact: string
+    sha256?: string
     date?: string
     tag?: string
     tagUrl?: string
     changelog?: string
     disabled?: boolean
+    /** The release notes, in Markdown. */
     notes?: string
 }
 
@@ -21,10 +23,16 @@ export interface GitModule {
     name: string
     groupId: string
     title: string
+    /** The description, in Markdown; a relative link names a file of the `store` folder. */
     description: string
     license?: string
     /** A file of the tests folder, served as the icon. */
     iconFile?: string
+    /** The page of the video, on YouTube or on Vimeo. */
+    video?: string
+    /** The categories of the store, each by its name or its title. */
+    categories?: string[]
+    tags?: string[]
     /** The tabs of the page, by title, each with its Markdown content. */
     tabs?: Record<string, string>
     versions: GitModuleVersion[]
@@ -32,31 +40,42 @@ export interface GitModule {
 
 type RepositoryFiles = Record<string, string | {file: string}>;
 
-const frontMatter = (fields: Record<string, string | boolean | undefined>): string =>
-    '---\n' +
-    Object.entries(fields)
-        .filter(([, value]) => value !== undefined)
-        .map(([key, value]) => `${key}: ${value}\n`)
-        .join('') +
-    '---\n';
-
 const fileNameOf = (title: string): string => title.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 
 /** The files of the repository of a module, to the contract of the store. */
 export function storeFiles(module: GitModule): RepositoryFiles {
     const files: RepositoryFiles = {};
     const tabs = Object.keys(module.tabs || {});
-    files['STORE.md'] =
-        frontMatter({
-            name: module.name,
-            groupId: module.groupId,
-            title: module.title,
-            license: module.license,
-            icon: module.iconFile ? 'store/icon.png' : undefined
-        }) +
-        `\n${module.description}\n\n## Versions\n\n` +
-        module.versions.map(v => `- [${v.number}](store/${v.number})\n`).join('') +
-        (tabs.length ? `\n## Tabs\n\n${tabs.map(t => `- [${t}](store/${fileNameOf(t)}.md)\n`).join('')}` : '');
+    // JSON.stringify leaves an undefined field out, so an optional field the module lacks is absent.
+    files['store.json'] =
+        JSON.stringify(
+            {
+                name: module.name,
+                groupId: module.groupId,
+                title: module.title,
+                description: 'store/description.md',
+                license: module.license,
+                icon: module.iconFile ? 'store/icon.png' : undefined,
+                video: module.video,
+                categories: module.categories,
+                tags: module.tags,
+                tabs: tabs.length ? tabs.map(title => ({title, file: `store/${fileNameOf(title)}.md`})) : undefined,
+                versions: module.versions.map(v => ({
+                    version: v.number,
+                    artifact: v.artifact,
+                    sha256: v.sha256,
+                    date: v.date,
+                    tag: v.tag,
+                    tagUrl: v.tagUrl,
+                    changelog: v.changelog,
+                    disabled: v.disabled ? true : undefined,
+                    notes: v.notes ? `store/${v.number}/notes.md` : undefined
+                }))
+            },
+            null,
+            2
+        ) + '\n';
+    files['store/description.md'] = `${module.description}\n`;
     if (module.iconFile) {
         files['store/icon.png'] = {file: module.iconFile};
     }
@@ -66,15 +85,9 @@ export function storeFiles(module: GitModule): RepositoryFiles {
     }
 
     for (const version of module.versions) {
-        files[`store/${version.number}/VERSION.md`] =
-            frontMatter({
-                artifact: version.artifact,
-                date: version.date,
-                tag: version.tag,
-                tagUrl: version.tagUrl,
-                changelog: version.changelog,
-                disabled: version.disabled ? true : undefined
-            }) + `\n${version.notes || ''}\n`;
+        if (version.notes) {
+            files[`store/${version.number}/notes.md`] = `${version.notes}\n`;
+        }
     }
 
     return files;

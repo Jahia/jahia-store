@@ -1,0 +1,1 @@
+- First build for Jahia 8.2, superseded by 3.1.0.

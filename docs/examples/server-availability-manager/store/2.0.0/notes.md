@@ -1,0 +1,1 @@
+- Initial Jahia 8 release: a health check with 4 probes, background task monitoring, a server shutdown command, and server load metrics (sessions, requests).

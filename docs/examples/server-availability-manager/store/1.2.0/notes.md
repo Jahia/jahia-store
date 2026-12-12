@@ -1,0 +1,1 @@
+- Fixed the configuration overrides of the PatchFailures probe.

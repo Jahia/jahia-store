@@ -27,22 +27,22 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.apache.commons.lang.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
  * Builds a {@link GitModule} from the store branch of a repository, as docs/git-backed-modules.md
- * states: the root {@code STORE.md}, the files its description and its tabs show, then the
- * {@code VERSION.md} and the files of the folder of each version it lists.
+ * states: the root {@code store.json}, then the Markdown files it names for the description, the
+ * tabs and the release notes, with the files that each one shows.
  */
 public final class GitModuleLoader {
 
-    static final String STORE_MD = StoreManifestParser.FILE_NAME;
-    static final String VERSION_MD = VersionManifest.FILE_NAME;
-    static final String CHANGELOG_MD = "CHANGELOG.md";
-    /** The folder of the module under which the files of the description are served. */
+    static final String STORE_JSON = StoreManifestParser.FILE_NAME;
+    /** The folder of the module under which the files of the description and of the tabs are served. */
     static final String FILES_FOLDER = "files";
 
     private static final Logger LOGGER = LoggerFactory.getLogger(GitModuleLoader.class);
@@ -61,43 +61,43 @@ public final class GitModuleLoader {
     public static GitModule load(GitRepositoryReader reader, String branch, String filesBaseUrl) throws IOException {
         String branchName = StringUtils.isBlank(branch) ? reader.defaultBranch() : branch.trim();
         String ref = reader.fetchBranch(branchName);
-        byte[] content = reader.readFile(ref, STORE_MD);
+        byte[] content = reader.readFile(ref, STORE_JSON);
         if (content == null) {
-            throw new StoreManifestException("The repository holds no " + STORE_MD + " on the branch " + branchName);
+            throw new StoreManifestException("The repository holds no " + STORE_JSON + " on the branch " + branchName);
         }
         StoreManifest manifest = StoreManifestParser.parse(new String(content, StandardCharsets.UTF_8));
         Instant tipDate = reader.commitDate(ref);
 
-        // The description and the tabs show files of the repository, named relative to its root.
+        // The descriptions and the tabs show files of the repository, served under one folder.
         List<GitFile> files = new ArrayList<>();
         String filesUrl = filesBaseUrl == null ? null : filesBaseUrl + "/" + FILES_FOLDER + "/";
-        readReferencedFiles(reader, ref, manifest.getDescriptionMarkdown(), "", files);
-        String descriptionHtml = Markdown.toHtml(manifest.getDescriptionMarkdown(), filesUrl);
+        String descriptionHtml = manifest.getDescriptionFile() == null ? null
+                : renderFile(reader, ref, manifest.getDescriptionFile(), "The description", filesUrl, files);
+        Map<String, String> translatedDescriptions = new LinkedHashMap<>();
+        for (Map.Entry<String, StoreManifest.Translation> translation : manifest.getTranslations().entrySet()) {
+            String file = translation.getValue().getDescriptionFile();
+            if (file != null) {
+                translatedDescriptions.put(translation.getKey(), renderFile(reader, ref, file,
+                        "The description of the language " + translation.getKey(), filesUrl, files));
+            }
+        }
         List<GitModule.Tab> tabs = new ArrayList<>();
-        for (StoreManifest.TabLink link : manifest.getTabs()) {
-            byte[] tabContent = reader.readFile(ref, link.getFile());
-            if (tabContent == null) {
-                throw new StoreManifestException("The tab " + link.getTitle() + " links to " + link.getFile() + ", which the repository does not hold");
-            }
-            String markdown = new String(tabContent, StandardCharsets.UTF_8);
-            readReferencedFiles(reader, ref, markdown, StringUtils.substringBeforeLast("/" + link.getFile(), "/").substring(1), files);
-            String tabName = GitModule.Tab.nameOf(link.getTitle());
+        for (StoreManifest.Tab tab : manifest.getTabs()) {
+            String tabName = GitModule.Tab.nameOf(tab.getTitle());
             if (tabs.stream().anyMatch(t -> t.getName().equals(tabName))) {
-                throw new StoreManifestException("The tabs " + link.getTitle() + " and another one share the node name " + tabName);
+                throw new StoreManifestException("The tabs " + tab.getTitle() + " and another one share the node name " + tabName);
             }
-            tabs.add(new GitModule.Tab(link.getTitle(), tabName, Markdown.toHtml(markdown, filesUrl)));
+            tabs.add(new GitModule.Tab(tab.getTitle(), tab.getTranslatedTitles(), tabName,
+                    renderFile(reader, ref, tab.getFile(), "The tab " + tab.getTitle(), filesUrl, files)));
         }
 
-        List<ReadVersion> read = new ArrayList<>();
-        for (StoreManifest.VersionLink link : manifest.getVersions()) {
-            read.add(readVersion(reader, ref, link, filesBaseUrl));
-        }
-        read.sort((a, b) -> VersionNumbers.newestFirst().compare(a.link.getNumber(), b.link.getNumber()));
+        List<StoreManifest.Version> listed = new ArrayList<>(manifest.getVersions());
+        listed.sort((a, b) -> VersionNumbers.newestFirst().compare(a.getNumber(), b.getNumber()));
         List<GitModule.Version> versions = new ArrayList<>();
-        for (int i = 0; i < read.size(); i++) {
+        for (int i = 0; i < listed.size(); i++) {
             // The changelog of a version on GitHub is its changes since the version before it.
-            String previousTag = i + 1 < read.size() ? read.get(i + 1).manifest.getTag() : null;
-            versions.add(read.get(i).toVersion(reader.getUrl(), manifest, tipDate, previousTag));
+            String previousTag = i + 1 < listed.size() ? listed.get(i + 1).getTag() : null;
+            versions.add(readVersion(reader, ref, manifest, listed.get(i), previousTag, tipDate, filesBaseUrl));
         }
 
         GitFile icon = manifest.getIcon() == null ? null : readDeclaredFile(reader, ref, manifest.getIcon(), "icon");
@@ -108,81 +108,75 @@ public final class GitModuleLoader {
                 screenshots.add(screenshot);
             }
         }
-        return new GitModule(reader.getUrl(), branchName, manifest, descriptionHtml, files, tabs, versions, icon, screenshots);
+        return new GitModule(reader.getUrl(), branchName, manifest, descriptionHtml, translatedDescriptions, files, tabs, versions,
+                icon, screenshots);
     }
 
     /**
-     * Read the files a Markdown text references, each once.
+     * Render a Markdown file that {@code store.json} names, and read the files it shows, each once.
      *
-     * @param baseDir the folder of the Markdown file inside the repository, which a relative
-     *                reference is resolved against; empty for the root
+     * @param what     what the file is, for the refusal of a file the repository does not hold
+     * @param filesUrl the URL the relative references of the file are served under, or null
      */
-    private static void readReferencedFiles(GitRepositoryReader reader, String ref, String markdown, String baseDir, List<GitFile> files)
-            throws IOException {
+    private static String renderFile(GitRepositoryReader reader, String ref, String path, String what, String filesUrl,
+                                     List<GitFile> files) throws IOException {
+        byte[] content = reader.readFile(ref, path);
+        if (content == null) {
+            throw new StoreManifestException(what + " names " + path + ", which the repository does not hold");
+        }
+        String markdown = new String(content, StandardCharsets.UTF_8);
+        String baseDir = path.contains("/") ? StringUtils.substringBeforeLast(path, "/") : "";
         for (String reference : Markdown.relativeReferences(markdown)) {
             if (GitModule.file(files, Markdown.baseName(reference)) != null) {
                 continue;
             }
-            String path = (baseDir.isEmpty() ? "" : baseDir + "/") + StringUtils.removeStart(reference, "./");
-            GitFile file = readDeclaredFile(reader, ref, path, "referenced file");
+            GitFile file = readDeclaredFile(reader, ref, (baseDir.isEmpty() ? "" : baseDir + "/") + StringUtils.removeStart(reference, "./"),
+                    "referenced file");
             if (file != null) {
                 files.add(file);
             }
         }
+        return Markdown.toHtml(markdown, filesUrl);
     }
 
-    /** The folder of a version as read: its manifest, its notes rendered and its files. */
-    private static final class ReadVersion {
-        private final StoreManifest.VersionLink link;
-        private final VersionManifest manifest;
-        private final String notesHtml;
-        private final List<GitFile> files;
-
-        private ReadVersion(StoreManifest.VersionLink link, VersionManifest manifest, String notesHtml, List<GitFile> files) {
-            this.link = link;
-            this.manifest = manifest;
-            this.notesHtml = notesHtml;
-            this.files = files;
-        }
-
-        private GitModule.Version toVersion(String repositoryUrl, StoreManifest module, Instant tipDate, String previousTag) {
-            String tagUrl = manifest.getTagUrl() != null ? manifest.getTagUrl() : GitHosting.tagUrl(repositoryUrl, manifest.getTag());
-            String changelogUrl = manifest.getChangelogUrl() != null ? manifest.getChangelogUrl()
-                    : GitHosting.compareUrl(repositoryUrl, previousTag, manifest.getTag());
-            return new GitModule.Version(link.getNumber(), link.getFolder(), manifest.getArtifactUrl(), manifest.isDisabled(),
-                    manifest.getTag(), tagUrl, changelogUrl, notesHtml,
-                    StringUtils.defaultIfBlank(manifest.getRequiredVersion(), module.getRequiredVersion()),
-                    manifest.getDependencies().isEmpty() ? module.getDependencies() : manifest.getDependencies(),
-                    manifest.getDate() == null ? tipDate : manifest.getDate(), files);
-        }
-    }
-
-    private static ReadVersion readVersion(GitRepositoryReader reader, String ref, StoreManifest.VersionLink link, String filesBaseUrl)
-            throws IOException {
-        String folder = link.getFolder();
-        byte[] content = reader.readFile(ref, folder + "/" + VERSION_MD);
-        if (content == null) {
-            throw new StoreManifestException("The version " + link.getNumber() + " links to " + folder + ", which holds no " + VERSION_MD);
-        }
-        VersionManifest version = VersionManifest.parse(link.getNumber(), new String(content, StandardCharsets.UTF_8));
-        String notes = version.getNotesMarkdown();
-        if (StringUtils.isBlank(notes)) {
-            byte[] changelog = reader.readFile(ref, folder + "/" + CHANGELOG_MD);
-            notes = changelog == null ? null : new String(changelog, StandardCharsets.UTF_8);
-        }
-        String notesHtml = StringUtils.isBlank(notes) ? null
-                : Markdown.toHtml(notes, filesBaseUrl == null ? null : filesBaseUrl + "/" + link.getNumber() + "/");
-
+    private static GitModule.Version readVersion(GitRepositoryReader reader, String ref, StoreManifest module,
+                                                 StoreManifest.Version version, String previousTag, Instant tipDate,
+                                                 String filesBaseUrl) throws IOException {
+        String number = version.getNumber();
+        String notesHtml = null;
         List<GitFile> files = new ArrayList<>();
-        for (String name : reader.listFiles(ref, folder)) {
-            if (!name.toLowerCase().endsWith(".md")) {
-                files.add(new GitFile(name, reader.readFile(ref, folder + "/" + name)));
+        String notesFile = version.getNotesFile();
+        if (notesFile != null) {
+            byte[] notes = reader.readFile(ref, notesFile);
+            if (notes == null) {
+                throw new StoreManifestException("The version " + number + " names " + notesFile + ", which the repository does not hold");
+            }
+            String markdown = new String(notes, StandardCharsets.UTF_8);
+            notesHtml = StringUtils.isBlank(markdown) ? null
+                    : Markdown.toHtml(markdown, filesBaseUrl == null ? null : filesBaseUrl + "/" + number + "/");
+            // The notes show the files of their own folder, which the store serves beside the version.
+            // Notes at the root of the repository have no folder of their own, so they show no file.
+            String folder = notesFile.contains("/") ? StringUtils.substringBeforeLast(notesFile, "/") : null;
+            if (folder != null) {
+                for (String name : reader.listFiles(ref, folder)) {
+                    if (!name.toLowerCase().endsWith(".md")) {
+                        files.add(new GitFile(name, reader.readFile(ref, folder + "/" + name)));
+                    }
+                }
             }
         }
-        return new ReadVersion(link, version, notesHtml, files);
+        String repositoryUrl = reader.getUrl();
+        String tagUrl = version.getTagUrl() != null ? version.getTagUrl() : GitHosting.tagUrl(repositoryUrl, version.getTag());
+        String changelogUrl = version.getChangelogUrl() != null ? version.getChangelogUrl()
+                : GitHosting.compareUrl(repositoryUrl, previousTag, version.getTag());
+        return new GitModule.Version(number, version.getArtifactUrl(), version.getSha256(), version.isDisabled(),
+                version.getTag(), tagUrl, changelogUrl, notesHtml,
+                StringUtils.defaultIfBlank(version.getRequiredVersion(), module.getRequiredVersion()),
+                version.getDependencies().isEmpty() ? module.getDependencies() : version.getDependencies(),
+                version.getDate() == null ? tipDate : version.getDate(), files);
     }
 
-    /** A file that {@code STORE.md} names, or null, with a warning, when the repository lacks it. */
+    /** A file that {@code store.json} or a Markdown file names, or null, with a warning, when the repository lacks it. */
     private static GitFile readDeclaredFile(GitRepositoryReader reader, String ref, String path, String what) throws IOException {
         byte[] bytes = reader.readFile(ref, StringUtils.removeStart(path, "./"));
         if (bytes == null) {

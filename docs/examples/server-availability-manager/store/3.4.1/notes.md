@@ -1,0 +1,3 @@
+- JahiaErrorsProbe now includes the log content causing a failure.
+- Disabled the SupportedStackJSModules probe.
+- Removed the deprecation warning on the global health message.

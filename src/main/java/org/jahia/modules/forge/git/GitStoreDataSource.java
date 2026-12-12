@@ -39,13 +39,13 @@ import java.util.Set;
 import java.util.TimeZone;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiPredicate;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import javax.jcr.Binary;
 import javax.jcr.ItemNotFoundException;
 import javax.jcr.PathNotFoundException;
 import javax.jcr.RepositoryException;
 import javax.jcr.UnsupportedRepositoryOperationException;
-import javax.jcr.Value;
 import org.apache.commons.lang.StringUtils;
 import org.apache.jackrabbit.util.ISO8601;
 import org.jahia.api.Constants;
@@ -60,9 +60,9 @@ import org.slf4j.LoggerFactory;
 /**
  * A read-only external data source that serves one git-backed module as the node tree that
  * docs/git-backed-modules.md maps: the module at the root, one version per listed version with
- * its files, the icon folder, the screenshots list and the files of the description. The
- * repository is read once, on the
- * first request, and that reading is served until {@link #refresh()} replaces it.
+ * its files, the icon folder, the screenshots list, the files of the description, the tabs and
+ * the video. The repository is read once, on the first request, and that reading is served until
+ * {@link #refresh()} replaces it.
  */
 public class GitStoreDataSource implements ExternalDataSource, ExternalDataSource.Initializable,
         ExternalDataSource.LazyProperty, ExternalDataSource.Searchable, ExternalDataSource.CanLoadChildrenInBatch,
@@ -73,16 +73,20 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
     static final String TYPE_SCREENSHOTS = "jnt:forgeScreenshotsList";
     static final String TYPE_TABS = "jnt:forgeTabs";
     static final String TYPE_TAB = "jnt:forgeTab";
+    static final String TYPE_VIDEO = "jnt:videostreaming";
     static final String NODE_ICON = "icon";
     static final String NODE_SCREENSHOTS = "screenshots";
     static final String NODE_FILES = GitModuleLoader.FILES_FOLDER;
     static final String NODE_TABS = "tabs";
+    static final String NODE_VIDEO = "video";
     static final String STATUS_COMMUNITY = "community";
+    static final String PROPERTY_CATEGORIES = "j:defaultCategory";
+    static final String PROPERTY_TAGS = "j:tagList";
 
     private static final Logger LOGGER = LoggerFactory.getLogger(GitStoreDataSource.class);
     private static final String ROOT = "/";
     private static final Set<String> SUPPORTED_TYPES = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
-            TYPE_MODULE, TYPE_VERSION, TYPE_SCREENSHOTS, TYPE_TABS, TYPE_TAB,
+            TYPE_MODULE, TYPE_VERSION, TYPE_SCREENSHOTS, TYPE_TABS, TYPE_TAB, TYPE_VIDEO,
             Constants.JAHIANT_FOLDER, Constants.JAHIANT_FILE, Constants.JAHIANT_RESOURCE)));
     private static final String[] TRUE = {"true"};
     private static final String[] FALSE = {"false"};
@@ -98,9 +102,23 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
     /** True when a version may be served as published: the validation of the version allows it. */
     private volatile Predicate<String> publicationGate = version -> true;
 
+    /** The identifier of the category of the store that carries a name, or null when the store has none. */
+    private volatile Function<String, String> categoryResolver = name -> null;
+
     private volatile String registeredBy;
 
-    private final AtomicReference<GitModule> snapshot = new AtomicReference<>();
+    /** A reading of the repository, with the categories of the store its module names. */
+    private static final class Reading {
+        private final GitModule module;
+        private final String[] categoryIds;
+
+        private Reading(GitModule module, String[] categoryIds) {
+            this.module = module;
+            this.categoryIds = categoryIds;
+        }
+    }
+
+    private final AtomicReference<Reading> snapshot = new AtomicReference<>();
     private final Object loadLock = new Object();
     private volatile long lastFailure;
 
@@ -152,6 +170,15 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
     }
 
     /**
+     * How a category the repository names becomes a category of the store: the identifier of the
+     * category that carries the name, or null when the store has none. No category resolves by
+     * default. The names are resolved once per reading of the repository.
+     */
+    public void setCategoryResolver(Function<String, String> categoryResolver) {
+        this.categoryResolver = categoryResolver == null ? name -> null : categoryResolver;
+    }
+
+    /**
      * Read the repository again and serve that reading from now on. A reading that fails leaves
      * the previous one in place.
      *
@@ -163,7 +190,7 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
         synchronized (loadLock) {
             try {
                 GitModule loaded = GitModuleLoader.load(reader, branch, filesBaseUrl);
-                snapshot.set(loaded);
+                snapshot.set(new Reading(loaded, categoryIds(loaded)));
                 lastFailure = 0;
                 return loaded;
             } catch (IOException | StoreManifestException e) {
@@ -173,9 +200,27 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
         }
     }
 
+    /** The categories of the store that the module names; a name the store does not know is left out. */
+    private String[] categoryIds(GitModule module) {
+        Set<String> ids = new LinkedHashSet<>();
+        for (String name : module.getManifest().getCategories()) {
+            String id = categoryResolver.apply(name);
+            if (id == null) {
+                LOGGER.warn("The repository {} names the category {}, which the store does not have", reader.getUrl(), name);
+            } else {
+                ids.add(id);
+            }
+        }
+        return ids.toArray(new String[0]);
+    }
+
     /** The current reading of the module, read on the first request. */
     GitModule module() throws RepositoryException {
-        GitModule current = snapshot.get();
+        return reading().module;
+    }
+
+    private Reading reading() throws RepositoryException {
+        Reading current = snapshot.get();
         if (current != null) {
             return current;
         }
@@ -188,7 +233,8 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
                 throw new RepositoryException("The module of " + reader.getUrl() + " could not be read; retrying later");
             }
             try {
-                return refresh();
+                refresh();
+                return snapshot.get();
             } catch (IOException | StoreManifestException e) {
                 throw new RepositoryException("Cannot read the module of " + reader.getUrl() + ": " + e.getMessage(), e);
             }
@@ -215,7 +261,7 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
     @Override
     public boolean itemExists(String path) {
         try {
-            return describe(module(), path) != null;
+            return describe(reading(), path) != null;
         } catch (RepositoryException e) {
             return false;
         }
@@ -233,7 +279,7 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
     @Override
     public ExternalData getItemByPath(String path) throws PathNotFoundException {
         try {
-            ExternalData data = describe(module(), path);
+            ExternalData data = describe(reading(), path);
             if (data == null) {
                 throw new PathNotFoundException(path);
             }
@@ -261,6 +307,9 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
             children.add(folder(NODE_SCREENSHOTS, TYPE_SCREENSHOTS));
             children.add(folder(NODE_FILES, Constants.JAHIANT_FOLDER));
             children.add(folder(NODE_TABS, TYPE_TABS));
+            if (module.getManifest().getVideo() != null) {
+                children.add(videoData(module));
+            }
             for (GitModule.Version version : module.getVersions()) {
                 children.add(versionData(module, version));
             }
@@ -287,9 +336,10 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
         return children;
     }
 
-    private ExternalData describe(GitModule module, String path) {
+    private ExternalData describe(Reading reading, String path) {
+        GitModule module = reading.module;
         if (path == null || path.isEmpty() || ROOT.equals(path)) {
-            return moduleData(module);
+            return moduleData(reading);
         }
         String[] segments = path.substring(1).split("/");
         if (segments.length == 1) {
@@ -304,6 +354,9 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
             }
             if (NODE_TABS.equals(segments[0])) {
                 return folder(NODE_TABS, TYPE_TABS);
+            }
+            if (NODE_VIDEO.equals(segments[0])) {
+                return module.getManifest().getVideo() == null ? null : videoData(module);
             }
             GitModule.Version version = module.version(segments[0]);
             return version == null ? null : versionData(module, version);
@@ -346,7 +399,8 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
 
     // --- The nodes ------------------------------------------------------------------------------
 
-    private ExternalData moduleData(GitModule module) {
+    private ExternalData moduleData(Reading reading) {
+        GitModule module = reading.module;
         StoreManifest manifest = module.getManifest();
         Map<String, String[]> properties = new HashMap<>();
         properties.put(Constants.JCR_TITLE, single(manifest.getTitle()));
@@ -360,6 +414,12 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
         properties.put("codeRepository", single(module.getRepositoryUrl()));
         putIfPresent(properties, "authorURL", manifest.getAuthorUrl());
         putIfPresent(properties, "authorEmail", manifest.getAuthorEmail());
+        if (reading.categoryIds.length > 0) {
+            properties.put(PROPERTY_CATEGORIES, reading.categoryIds);
+        }
+        if (!manifest.getTags().isEmpty()) {
+            properties.put(PROPERTY_TAGS, manifest.getTags().toArray(new String[0]));
+        }
         Instant lastModified = module.getReadAt();
         for (GitModule.Version version : module.getVersions()) {
             if (!version.isDisabled() && publicationGate.test(version.getNumber())) {
@@ -371,17 +431,34 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
         properties.put(Constants.JCR_CREATED, single(iso(oldestDate(module))));
         putCreator(properties);
 
-        Map<String, String[]> translated = new HashMap<>();
-        translated.put(Constants.JCR_TITLE, single(manifest.getTitle()));
-        translated.put("description", single(module.getDescriptionHtml()));
-        // A License tab of the repository takes the place of the license field on the page.
-        if (!module.hasTab("License")) {
-            putIfPresent(translated, "license", manifest.getLicense());
+        Map<String, Map<String, String[]>> translated = new HashMap<>();
+        for (String language : languages) {
+            Map<String, String[]> values = new HashMap<>();
+            values.put(Constants.JCR_TITLE, single(module.getTitle(language)));
+            putIfPresent(values, "description", module.getDescriptionHtml(language));
+            // A License tab of the repository takes the place of the license field on the page.
+            if (!module.hasTab("License")) {
+                putIfPresent(values, "license", module.getLicense(language));
+            }
+            translated.put(language, values);
         }
 
         ExternalData data = new ExternalData(ROOT, ROOT, TYPE_MODULE, properties);
-        data.setI18nProperties(forEveryLanguage(translated));
+        data.setI18nProperties(translated);
         return data;
+    }
+
+    private ExternalData videoData(GitModule module) {
+        String path = "/" + NODE_VIDEO;
+        StoreManifest.Video video = module.getManifest().getVideo();
+        Map<String, String[]> properties = new HashMap<>();
+        properties.put("provider", single(video.getProvider()));
+        properties.put("identifier", single(video.getIdentifier()));
+        String date = iso(module.getReadAt());
+        properties.put(Constants.JCR_CREATED, single(date));
+        properties.put(Constants.JCR_LASTMODIFIED, single(date));
+        putCreator(properties);
+        return new ExternalData(path, path, TYPE_VIDEO, properties);
     }
 
     private ExternalData versionData(GitModule module, GitModule.Version version) {
@@ -393,6 +470,7 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
         // storefront shows it to the editors of the module only, and the catalogue JSON leaves it
         // out, as it does with a local draft.
         properties.put("published", version.isDisabled() || !publicationGate.test(version.getNumber()) ? FALSE : TRUE);
+        putIfPresent(properties, "sha256", version.getSha256());
         putIfPresent(properties, "changeLog", version.getNotesHtml());
         putIfPresent(properties, "tag", version.getTag());
         putIfPresent(properties, "tagUrl", version.getTagUrl());
@@ -418,9 +496,11 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
         properties.put(Constants.JCR_LASTMODIFIED, single(date));
         putCreator(properties);
         ExternalData data = new ExternalData(path, path, TYPE_TAB, properties);
-        Map<String, String[]> translated = new HashMap<>();
-        translated.put(Constants.JCR_TITLE, single(tab.getTitle()));
-        data.setI18nProperties(forEveryLanguage(translated));
+        Map<String, Map<String, String[]>> translated = new HashMap<>();
+        for (String language : languages) {
+            translated.put(language, Collections.singletonMap(Constants.JCR_TITLE, single(tab.getTitle(language))));
+        }
+        data.setI18nProperties(translated);
         return data;
     }
 
@@ -463,14 +543,6 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
         return data;
     }
 
-    private Map<String, Map<String, String[]>> forEveryLanguage(Map<String, String[]> translated) {
-        Map<String, Map<String, String[]>> result = new HashMap<>();
-        for (String language : languages) {
-            result.put(language, translated);
-        }
-        return result;
-    }
-
     private static Instant oldestDate(GitModule module) {
         List<GitModule.Version> versions = module.getVersions();
         return versions.isEmpty() ? module.getReadAt() : versions.get(versions.size() - 1).getDate();
@@ -492,7 +564,7 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
         }
     }
 
-    // --- LazyProperty: the i18n values are the same in every language ---------------------------
+    // --- LazyProperty: a language that has no value of its own reads the one of another ----------
 
     @Override
     public String[] getPropertyValues(String path, String propertyName) throws PathNotFoundException {
@@ -507,6 +579,10 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
     public String[] getI18nPropertyValues(String path, String lang, String propertyName) throws PathNotFoundException {
         Map<String, Map<String, String[]>> i18n = getItemByPath(path).getI18nProperties();
         if (i18n != null) {
+            Map<String, String[]> own = i18n.get(lang);
+            if (own != null && own.containsKey(propertyName)) {
+                return own.get(propertyName);
+            }
             for (Map<String, String[]> values : i18n.values()) {
                 if (values.containsKey(propertyName)) {
                     return values.get(propertyName);
@@ -525,7 +601,7 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
         return binaries.get(propertyName);
     }
 
-    // --- Searchable: a query on the module types, scoped by path and by equality constraints -----
+    // --- Searchable: a query on the module types, scoped by path and filtered by its constraint --
 
     @Override
     public List<String> search(ExternalQuery query) throws RepositoryException {
@@ -534,15 +610,11 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
         if (scope == null) {
             return Collections.emptyList();
         }
-        Map<String, Value> constraints;
-        try {
-            constraints = QueryHelper.getSimpleAndConstraints(query.getConstraint());
-        } catch (UnsupportedRepositoryOperationException e) {
-            constraints = Collections.emptyMap();
-        }
+        Reading reading = reading();
         List<String> results = new ArrayList<>();
-        for (ExternalData node : allNodes(module())) {
-            if (isNodeType.test(node.getType(), queriedType) && inScope(node.getPath(), scope) && matches(node, constraints)) {
+        for (ExternalData node : allNodes(reading)) {
+            if (isNodeType.test(node.getType(), queriedType) && inScope(node.getPath(), scope)
+                    && new QueryConstraints(nameOf(reading.module, node), name -> valuesOf(node, name)).matches(query.getConstraint())) {
                 results.add(node.getPath());
             }
         }
@@ -580,19 +652,30 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
         return ROOT.equals(scope) || path.startsWith(scope + "/");
     }
 
-    private static boolean matches(ExternalData node, Map<String, Value> constraints) throws RepositoryException {
-        for (Map.Entry<String, Value> constraint : constraints.entrySet()) {
-            String[] values = node.getProperties().get(constraint.getKey());
-            if (values == null || values.length == 0 || !values[0].equals(constraint.getValue().getString())) {
-                return false;
-            }
-        }
-        return true;
+    /** The name of a node: the module carries the name of its mount, and any other node the last segment of its path. */
+    private static String nameOf(GitModule module, ExternalData node) {
+        return ROOT.equals(node.getPath()) ? module.getManifest().getName() : StringUtils.substringAfterLast(node.getPath(), "/");
     }
 
-    private List<ExternalData> allNodes(GitModule module) throws RepositoryException {
+    /** The values of a property of a node, in every language for a translated one, or null when the node lacks it. */
+    private static String[] valuesOf(ExternalData node, String name) {
+        String[] values = node.getProperties().get(name);
+        if (values != null || node.getI18nProperties() == null) {
+            return values;
+        }
+        Set<String> translated = new LinkedHashSet<>();
+        for (Map<String, String[]> language : node.getI18nProperties().values()) {
+            String[] found = language.get(name);
+            if (found != null) {
+                translated.addAll(Arrays.asList(found));
+            }
+        }
+        return translated.isEmpty() ? null : translated.toArray(new String[0]);
+    }
+
+    private List<ExternalData> allNodes(Reading reading) throws RepositoryException {
         List<ExternalData> nodes = new ArrayList<>();
-        nodes.add(moduleData(module));
+        nodes.add(moduleData(reading));
         for (ExternalData child : getChildrenNodes(ROOT)) {
             nodes.add(child);
             nodes.addAll(getChildrenNodes(child.getPath()));
