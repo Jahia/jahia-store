@@ -58,6 +58,8 @@ public class ValidationService {
     private final List<ModuleValidator> validators = new CopyOnWriteArrayList<>();
     /** The status of each version this instance read or wrote, by {@code site/module/version}. */
     private final Map<String, ValidationStatus> statuses = new ConcurrentHashMap<>();
+    /** The SHA-256 each of these versions was validated with, empty for none, by the same key. */
+    private final Map<String, String> hashes = new ConcurrentHashMap<>();
 
     @Reference
     private ValidationSettings settings;
@@ -113,11 +115,15 @@ public class ValidationService {
         return record;
     }
 
-    /** Validate the versions of a module that were never validated, each once. */
+    /**
+     * Validate the versions of a module that were never validated, each once, and the ones whose
+     * archive changed: a version that states another SHA-256 than the one it was validated with.
+     */
     public void requestMissing(List<ModuleArtifact> artifacts, String requestedBy) {
         for (ModuleArtifact artifact : artifacts) {
             try {
-                if (read(artifact.getSiteKey(), artifact.getModuleName(), artifact.getVersion()) == null) {
+                ValidationRecord record = read(artifact.getSiteKey(), artifact.getModuleName(), artifact.getVersion());
+                if (record == null || !StringUtils.defaultString(record.getSha256()).equals(StringUtils.defaultString(artifact.getSha256()))) {
                     request(artifact, requestedBy);
                 }
             } catch (RepositoryException e) {
@@ -205,12 +211,28 @@ public class ValidationService {
             status = ValidationStatus.PENDING;
         }
         statuses.put(key, status);
+        hashes.putIfAbsent(key, "");
         return status;
     }
 
     /** True when the version may reach the public: approved, or approval not required. */
     public boolean mayPublish(String siteKey, String moduleName, String version) {
         return !settings.isApprovalRequired() || status(siteKey, moduleName, version) == ValidationStatus.APPROVED;
+    }
+
+    /**
+     * True when the version may reach the public with the archive it states now: approved with
+     * this SHA-256, or approval not required. A version validated with one archive is not
+     * validated for another.
+     *
+     * @param sha256 the SHA-256 the version states, in lowercase hexadecimal, or null
+     */
+    public boolean mayPublish(String siteKey, String moduleName, String version, String sha256) {
+        if (!settings.isApprovalRequired()) {
+            return true;
+        }
+        return status(siteKey, moduleName, version) == ValidationStatus.APPROVED
+                && StringUtils.defaultString(hashes.get(key(siteKey, moduleName, version))).equals(StringUtils.defaultString(sha256));
     }
 
     /** One write of a record, applied to a workspace; returns the node it wrote. */
@@ -239,6 +261,7 @@ public class ValidationService {
 
     private void remember(ValidationRecord record) {
         statuses.put(key(record.getSiteKey(), record.getModuleName(), record.getVersion()), record.getStatus());
+        hashes.put(key(record.getSiteKey(), record.getModuleName(), record.getVersion()), StringUtils.defaultString(record.getSha256()));
     }
 
     private static String key(String siteKey, String moduleName, String version) {

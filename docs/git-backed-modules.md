@@ -111,7 +111,7 @@ One object of `versions` describes one version.
 |---|---|---|
 | `version` | yes | The version number. It holds letters, digits, `.`, `_` and `-`, as a Maven version does. |
 | `artifact` | yes | The URL of the artefact of the version: absolute, `http` or `https`. The store never guesses it. `{version}` in the URL stands for the version number. |
-| `sha256` | no | The SHA-256 of the artefact, as 64 hexadecimal digits. The store refuses to serve an artefact whose content has another one. |
+| `sha256` | for a validation | The SHA-256 of the artefact, as 64 hexadecimal digits. The store refuses to serve an artefact whose content has another one, and the validation rejects a version that states none. |
 | `date` | no | The release date, `YYYY-MM-DD`. The date of the tip of the store branch otherwise. |
 | `tag` | no | The git tag of the version. The store links it to its page on the git host. |
 | `tagUrl` | no | The page of the tag. On GitHub the store derives it from `tag`, as `<repository>/releases/tag/<tag>`; another host names it here. |
@@ -297,24 +297,32 @@ states, and a version reaches the public once approved. Two entry points trigger
 
 ## Downloads
 
-The storefront links a version of a git-backed module to the artefact URL its version node
-declares, the `artifact` of `store.json`, so a visitor downloads from the repository's own host and
-nothing passes through the store. A version without a declared URL keeps the proxy link below.
-
-The catalogue JSON that Jahia servers read builds the download URL of every version from the
-module coordinates, on the Maven proxy of the site:
-`/modules/mavenproxy/<siteKey>/<groupId as path>/<name>/<version>/<name>-<version>.jar`.
+The store answers for every archive it lists, so every download of a git-backed module goes
+through the store. The storefront and the catalogue JSON that Jahia servers read both build the
+download URL of a version from the module coordinates, on the Maven proxy of the site:
+`/modules/mavenproxy/<siteKey>/<groupId as path>/<name>/<version>/<name>-<version>.jar`. Neither
+gives the `artifact` address of `store.json` to a visitor or to a Jahia server.
 
 The proxy resolves these coordinates to the version node of the site. When that node holds a
-`url` and an external provider serves the module, the proxy streams the artefact from that URL
+`url` and an external provider serves the module, the proxy fetches the artefact from that URL
 without credentials. Otherwise it streams it from the Maven repository of the site, as before. A
 Jahia server therefore needs no change to install a git-backed module.
 
 When the version states a `sha256`, the proxy reads the artefact whole, computes its SHA-256 and
 serves it only when the two are equal. An artefact that changed since the release answers
-`502 Bad Gateway`, and the log of the store names the two values. The direct link of the
-storefront leaves the store, so the store cannot check it: a visitor checks that download
-against the `sha256` of the repository.
+`502 Bad Gateway`, and the log of the store names the two values.
+
+A version reaches the public only with a `sha256`, through the integrity check of the validation
+(`validation.md`):
+
+- A version that states no `sha256` is rejected.
+- A version whose artefact has another SHA-256 than the stated one is rejected.
+- A validation holds for the `sha256` it saw. A version that states another one later leaves the
+  public at once, and the next refresh of the module validates it again.
+
+The proxy also serves a version that is not validated, to whoever may read the repository of the
+site: without a check when the version states no `sha256`. Such a version is not listed to the
+public.
 
 ## The configuration and the cache
 

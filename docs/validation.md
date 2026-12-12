@@ -20,6 +20,7 @@ never names the tool behind the check.
 
 | Key | Order | Label | What it is |
 |---|---|---|---|
+| `integrity` | 5 | Integrity | The archive is the one its version states. An archive on another host, the one of a git-backed version, must state its SHA-256: the check downloads the archive and compares. A version that states none, or whose archive has another one, is rejected. An archive the store holds itself passes. |
 | `quality` | 10 | Code quality | A quality analysis of the archive. Not wired yet: every version passes, and the comment says so. |
 | `code-review` | 20 | Code review | A review of the archive by an assistant, from a prompt. |
 | `security` | 30 | Security | A security scan of the archive by an assistant, from a prompt. |
@@ -54,6 +55,7 @@ is the store's own: no publication is involved.
 | `status` | `pending`, `approved`, `review` or `rejected`: the status of the version, from its checks. |
 | `moduleName`, `versionNumber` | The version. |
 | `artifactUrl` | Where the archive is: the declared URL of a git-backed version, the attached file of an uploaded one, or the Maven proxy of the site. |
+| `sha256` | The SHA-256 the version stated for its archive when it was validated, empty for an archive the store holds. |
 | `requestedBy`, `requestedAt` | Who asked for the validation, and when. |
 | `reason` | The reason an administrator gave when invalidating the version. |
 
@@ -77,8 +79,9 @@ A version reaches the public once approved, and the gate holds on every path:
   version type refuses the save otherwise, whoever writes it and through whatever API. The
   storefront hides the publish control of a version that is not approved and says why.
 - A version of a git-backed module is served as published only when its file does not disable
-  it and the validation approves it. A refresh of the module validates the versions that were
-  never validated.
+  it and the validation approves it with the `sha256` the version states now. A refresh of the
+  module validates the versions that were never validated, and again the ones that state another
+  `sha256` than their record.
 - An invalidation unpublishes a local version in both workspaces, and stops a git-backed one
   from being served as published.
 
@@ -91,7 +94,7 @@ its checks say, and keeps the records and the dashboard.
 The validation of a version is requested:
 
 - by the store itself, when a version is uploaded, when a git-backed module is registered, and
-  when it is refreshed with a version the store never validated;
+  when it is refreshed with a version the store never validated or one whose `sha256` changed;
 - by the owner of the module, who starts the validation on the version, or by a store
   administrator; the control calls the GraphQL mutation `forge { requestValidation }`;
 - by a process outside the store, which calls the same mutation with the credentials of the

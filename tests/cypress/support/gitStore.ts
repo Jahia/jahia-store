@@ -175,6 +175,28 @@ export class GitRepositoryInJahia {
     }
 }
 
+/**
+ * An archive that Jahia itself serves from the files of the site, as another host would: the
+ * store fetches it through the file servlet of the live workspace. Returns the URL a version
+ * states for it, the one Jahia reaches itself with.
+ */
+export function publishArtefact(siteKey: string, name: string, content: string): string {
+    const folder = `/sites/${siteKey}/files/artefacts`;
+    addNode({parentPathOrId: `/sites/${siteKey}/files`, name: 'artefacts', primaryNodeType: 'jnt:folder'}, {errorPolicy: 'all'});
+    const file = new File([new Blob([content], {type: 'application/java-archive'})], name, {type: 'application/java-archive'});
+    cy.apollo({
+        mutationFile: 'graphql/jcr/mutation/uploadFile.graphql',
+        variables: {parentPathOrId: folder, name, mimeType: 'application/java-archive', file}
+    });
+    publishAndWaitJobEnding(folder, ['en']);
+    return `${GitRepositoryInJahia.internalUrl()}/files/live${folder}/${name}`;
+}
+
+/** The address the store serves a version at: its Maven proxy, whatever host holds the archive. */
+export function proxyUrl(siteKey: string, module: {name: string; groupId: string}, version: string): string {
+    return `/modules/mavenproxy/${siteKey}/${module.groupId.split('.').join('/')}/${module.name}/${version}/${module.name}-${version}.jar`;
+}
+
 const getBranchDoc: DocumentNode = require('graphql-tag/loader!../fixtures/graphql/query/getGitStoreBranch.graphql');
 const setBranchDoc: DocumentNode = require('graphql-tag/loader!../fixtures/graphql/mutation/setGitStoreBranch.graphql');
 

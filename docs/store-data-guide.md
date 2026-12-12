@@ -142,9 +142,11 @@ A version is one object of `versions`:
 
 - `version` and `artifact` are mandatory. `artifact` is the address the store downloads the
   artefact from, so it must answer without credentials. A release asset of the repository or a
-  public Maven repository both work.
-- `sha256` protects the people who install the module: the store refuses to serve an artefact
-  whose content changed since you wrote the value. Compute it from the file you released:
+  public Maven repository both work. Nobody else gets this address: a visitor and a Jahia server
+  download the artefact from the store, which fetches it for them.
+- `sha256` is what makes the store trust that artefact. The store validates a version only when
+  it states the SHA-256 of its artefact and the artefact has it, and it refuses to serve an
+  artefact whose content changed since. Compute it from the file you released:
 
   ```bash
   shasum -a 256 my-module-1.2.0.jar
@@ -174,6 +176,10 @@ The order of the list does not matter: the store shows the newest version first.
 
 A version the store sees for the first time goes through the validation of the store before the
 public sees it. [`validation.md`](validation.md) states the checks.
+
+The validation rejects a version that states no `sha256`, and one whose artefact has another
+SHA-256. It also holds for one artefact only: when you change the `sha256` of a published
+version, the version leaves the public until the store validates it again.
 
 ### Prepare or withdraw a version
 

@@ -87,10 +87,12 @@ describe('A version is validated before it reaches the public', () => {
             .version(version)
             .expectValidation('review')
             .expectSteps([
+                {key: 'integrity', name: 'Integrity', description: 'SHA-256'},
                 {key: 'quality', name: 'Code quality', description: 'quality gate'},
                 {key: 'code-review', name: 'Code review', description: 'conventions of a Jahia module'},
                 {key: 'security', name: 'Security', description: 'known vulnerabilities'}
             ])
+            .expectStep('integrity', 'done', 'The store holds the archive itself')
             .expectStep('quality', 'done', 'Quality gate passed')
             .expectStep('code-review', 'progress')
             .expectStep('security', 'progress')

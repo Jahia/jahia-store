@@ -105,9 +105,11 @@ public final class ValidationRecord {
     private final Date requestedAt;
     private final String reason;
     private final List<Check> checks;
+    private final String sha256;
 
     public ValidationRecord(String siteKey, String moduleName, String version, ValidationStatus status, String artifactUrl,
-                            String requestedBy, Date requestedAt, String reason, List<Check> checks) {
+                            String sha256, String requestedBy, Date requestedAt, String reason, List<Check> checks) {
+        this.sha256 = sha256;
         this.siteKey = siteKey;
         this.moduleName = moduleName;
         this.version = version;
@@ -121,6 +123,11 @@ public final class ValidationRecord {
 
     public String getSiteKey() {
         return siteKey;
+    }
+
+    /** The SHA-256 the version stated for its archive when it was validated, or null. */
+    public String getSha256() {
+        return sha256;
     }
 
     public String getModuleName() {

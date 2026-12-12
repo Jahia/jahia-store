@@ -1,0 +1,159 @@
+import {createSite, createUser, deleteSite, deleteUser, grantRoles, publishAndWaitJobEnding} from '@jahia/cypress';
+import {GitModule, GitRepositoryInJahia, proxyUrl, publishArtefact, storeBranchSetting, storeFiles, unregisterGitModule} from '../support/gitStore';
+import {approveVersion, setApprovalRequired, validationOf} from '../support/validation';
+import {MyModulesPage} from '../page-object/MyModulesPage';
+import {ModulePage} from '../page-object/ModulePage';
+import {Catalogue} from '../page-object/Catalogue';
+
+/**
+ * The archive of a git-backed module is on another host, and the store answers for it
+ * (docs/git-backed-modules.md, Downloads): every download goes through the store, and a version
+ * is validated with the SHA-256 it states. A version that states none is rejected, one whose
+ * archive has another SHA-256 is rejected and never served, and a version that changes its
+ * archive after its validation leaves the public until it is validated again.
+ */
+describe('Integrity of the archives of a git-backed module', () => {
+    const siteKey = 'artefactintegrity';
+    const developer = {username: 'integritydev', password: 'Integrity-dev-2026'};
+    const islandBundle = '/modules/jahia-store-template/dist/client/components/forge/RequestValidationButton.client.tsx.js';
+    const repository = new GitRepositoryInJahia(siteKey, 'cy-checked-module');
+
+    const firstArchive = 'cy artefact, first content\n';
+    const firstSha256 = 'bd873124c89f5ecf0e97103b23b2671514d5f7024a0a1c18b9aabb5cf6710c37';
+    const secondArchive = 'cy artefact, second content\n';
+    const secondSha256 = 'cf907fdbb475738df90e82fc5534deb0a2339f102fd88e1af4f51fc971dfe28b';
+
+    let storeBranchBefore = '';
+    let checkedModule: GitModule;
+    let checkedModuleWithAnotherArchive: GitModule;
+
+    const integrityOf = (version: string) =>
+        validationOf(siteKey, checkedModule.name, version).then(record => ({
+            status: record.status,
+            integrity: record.checks.find(check => check.key === 'integrity')
+        }));
+
+    before(function () {
+        cy.request({url: islandBundle, failOnStatusCode: false}).then(res => {
+            if (res.status !== 200) {
+                cy.log('jahia-store-template JS module not deployed — skipping the integrity spec');
+                this.skip();
+            }
+        });
+        cy.login();
+        unregisterGitModule(siteKey, 'cy-checked-module');
+        storeBranchSetting.read().then(branch => {
+            storeBranchBefore = branch;
+        });
+        storeBranchSetting.write('');
+        try {
+            deleteSite(siteKey);
+        } catch {
+            // Ignore — first run.
+        }
+
+        createSite(siteKey, {languages: 'en', templateSet: 'jahia-store-template', serverName: 'integrity.local', locale: 'en'});
+        createUser(developer.username, developer.password);
+        grantRoles(`/sites/${siteKey}`, ['store-developer'], developer.username, 'USER');
+        publishAndWaitJobEnding(`/sites/${siteKey}`, ['en']);
+
+        const first = publishArtefact(siteKey, 'cy-checked-module-first.jar', firstArchive);
+        const second = publishArtefact(siteKey, 'cy-checked-module-second.jar', secondArchive);
+        checkedModule = {
+            name: 'cy-checked-module',
+            groupId: 'org.example.checked',
+            title: 'Cypress Checked Module',
+            description: 'A module whose archives the store checks.',
+            versions: [
+                {number: '1.2.0', artifact: first, sha256: secondSha256, date: '2026-03-01', notes: 'States the SHA-256 of another archive.'},
+                {number: '1.1.0', artifact: first, date: '2026-02-01', notes: 'States no SHA-256.'},
+                {number: '1.0.0', artifact: first, sha256: firstSha256, date: '2026-01-01', notes: 'States the SHA-256 of its archive.'}
+            ]
+        };
+        // The repository replaces the archive of 1.0.0 and states the SHA-256 of the new one.
+        checkedModuleWithAnotherArchive = {
+            ...checkedModule,
+            versions: checkedModule.versions.map(v => (v.number === '1.0.0' ? {...v, artifact: second, sha256: secondSha256} : v))
+        };
+        repository.publish(storeFiles(checkedModule));
+        setApprovalRequired(true);
+    });
+
+    after(() => {
+        cy.login();
+        cy.apolloClient();
+        setApprovalRequired(false);
+        unregisterGitModule(siteKey, 'cy-checked-module');
+        deleteSite(siteKey);
+        deleteUser(developer.username);
+        storeBranchSetting.write(storeBranchBefore);
+    });
+
+    it('the registration checks every archive: the stated SHA-256 passes, a missing one and another one are rejected', () => {
+        cy.login(developer.username, developer.password);
+        MyModulesPage.visit(siteKey).registerRepository(repository.url()).module(checkedModule.title).expectReadFromGit();
+        cy.login();
+        integrityOf('1.0.0').should(v => {
+            expect(v.integrity.status).to.equal('approved');
+            expect(v.integrity.comments.join(' ')).to.contain(firstSha256);
+            expect(v.status).to.equal('review');
+        });
+        integrityOf('1.1.0').should(v => {
+            expect(v.integrity.status).to.equal('rejected');
+            expect(v.integrity.comments.join(' ')).to.contain('states no sha256');
+            expect(v.status).to.equal('rejected');
+        });
+        integrityOf('1.2.0').should(v => {
+            expect(v.integrity.status).to.equal('rejected');
+            expect(v.integrity.comments.join(' ')).to.contain(firstSha256).and.to.contain(secondSha256);
+            expect(v.status).to.equal('rejected');
+        });
+    });
+
+    it('an approval of the other checks does not publish a version whose archive is not the stated one', () => {
+        cy.login();
+        approveVersion(siteKey, checkedModule.name, '1.1.0');
+        approveVersion(siteKey, checkedModule.name, '1.2.0');
+        integrityOf('1.1.0').its('status').should('eq', 'rejected');
+        integrityOf('1.2.0').its('status').should('eq', 'rejected');
+        cy.logout();
+        ModulePage.visit(siteKey, checkedModule.name).expectNoVersions();
+    });
+
+    it('the store never serves an archive that has another SHA-256 than the stated one', () => {
+        cy.login();
+        cy.request({url: proxyUrl(siteKey, checkedModule, '1.2.0'), failOnStatusCode: false}).its('status').should('eq', 502);
+    });
+
+    it('once approved, a visitor downloads the version from the store, and gets the checked archive', () => {
+        cy.login();
+        approveVersion(siteKey, checkedModule.name, '1.0.0');
+        integrityOf('1.0.0').its('status').should('eq', 'approved');
+        cy.logout();
+        ModulePage.visit(siteKey, checkedModule.name).expectDownloadOf('1.0.0', proxyUrl(siteKey, checkedModule, '1.0.0'));
+        ModulePage.visit(siteKey, checkedModule.name).openVersions().expectCount(1).expectAbsent('1.1.0').expectAbsent('1.2.0');
+        Catalogue.of(siteKey).expectVersions(checkedModule.name, ['1.0.0']);
+        cy.request(proxyUrl(siteKey, checkedModule, '1.0.0')).its('body').should('eq', firstArchive);
+    });
+
+    it('a version that changes its archive after its validation leaves the public until it is validated again', () => {
+        cy.login();
+        repository.publish(storeFiles(checkedModuleWithAnotherArchive), 'replace the archive of 1.0.0');
+        cy.login(developer.username, developer.password);
+        ModulePage.visit(siteKey, checkedModule.name).refreshFromGit();
+        cy.login();
+        integrityOf('1.0.0').should(v => {
+            expect(v.integrity.status).to.equal('approved');
+            expect(v.integrity.comments.join(' ')).to.contain(secondSha256);
+            expect(v.status).to.equal('review');
+        });
+        cy.logout();
+        ModulePage.visit(siteKey, checkedModule.name).expectNoVersions();
+        Catalogue.of(siteKey).expectVersions(checkedModule.name, []);
+        cy.login();
+        approveVersion(siteKey, checkedModule.name, '1.0.0');
+        cy.logout();
+        ModulePage.visit(siteKey, checkedModule.name).expectDownloadOf('1.0.0', proxyUrl(siteKey, checkedModule, '1.0.0'));
+        cy.request(proxyUrl(siteKey, checkedModule, '1.0.0')).its('body').should('eq', secondArchive);
+    });
+});

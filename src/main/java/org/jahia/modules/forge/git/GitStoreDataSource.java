@@ -99,8 +99,8 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
     private final String mountPoint;
     private final String filesBaseUrl;
     private final BiPredicate<String, String> isNodeType;
-    /** True when a version may be served as published: the validation of the version allows it. */
-    private volatile Predicate<String> publicationGate = version -> true;
+    /** True when a version may be served as published: the validation allows its number with the SHA-256 it states. */
+    private volatile BiPredicate<String, String> publicationGate = (version, sha256) -> true;
 
     /** The identifier of the category of the store that carries a name, or null when the store has none. */
     private volatile Function<String, String> categoryResolver = name -> null;
@@ -163,10 +163,11 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
 
     /**
      * The gate a version passes to be served as published, beyond its own file: the validation of
-     * the version (docs/validation.md). Every version passes by default.
+     * the version, by its number and the SHA-256 it states (docs/validation.md). Every version
+     * passes by default.
      */
-    public void setPublicationGate(Predicate<String> publicationGate) {
-        this.publicationGate = publicationGate == null ? version -> true : publicationGate;
+    public void setPublicationGate(BiPredicate<String, String> publicationGate) {
+        this.publicationGate = publicationGate == null ? (version, sha256) -> true : publicationGate;
     }
 
     /**
@@ -422,7 +423,7 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
         }
         Instant lastModified = module.getReadAt();
         for (GitModule.Version version : module.getVersions()) {
-            if (!version.isDisabled() && publicationGate.test(version.getNumber())) {
+            if (!version.isDisabled() && publicationGate.test(version.getNumber(), version.getSha256())) {
                 lastModified = version.getDate();
                 break;
             }
@@ -469,7 +470,7 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
         // A disabled version, or one the validation has not approved, is served unpublished: the
         // storefront shows it to the editors of the module only, and the catalogue JSON leaves it
         // out, as it does with a local draft.
-        properties.put("published", version.isDisabled() || !publicationGate.test(version.getNumber()) ? FALSE : TRUE);
+        properties.put("published", version.isDisabled() || !publicationGate.test(version.getNumber(), version.getSha256()) ? FALSE : TRUE);
         putIfPresent(properties, "sha256", version.getSha256());
         putIfPresent(properties, "changeLog", version.getNotesHtml());
         putIfPresent(properties, "tag", version.getTag());

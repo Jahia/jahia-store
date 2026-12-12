@@ -23,7 +23,7 @@
  */
 package org.jahia.modules.forge.validation;
 
-/** The version of a module a check validates: its coordinates and where its archive is. */
+/** The version of a module a check validates: its coordinates, where its archive is and the SHA-256 it states. */
 public final class ModuleArtifact {
 
     private final String siteKey;
@@ -32,19 +32,28 @@ public final class ModuleArtifact {
     private final String groupId;
     private final String artifactUrl;
     private final String sourceUrl;
+    private final String sha256;
+
+    /** A version that states no SHA-256 of its archive. */
+    public ModuleArtifact(String siteKey, String moduleName, String version, String groupId, String artifactUrl, String sourceUrl) {
+        this(siteKey, moduleName, version, groupId, artifactUrl, sourceUrl, null);
+    }
 
     /**
      * @param artifactUrl where the archive of the version is: an absolute URL, or a path of the
      *                    store such as its Maven proxy
      * @param sourceUrl   the repository of the module, or null
+     * @param sha256      the SHA-256 the version states for its archive, in hexadecimal, or null
      */
-    public ModuleArtifact(String siteKey, String moduleName, String version, String groupId, String artifactUrl, String sourceUrl) {
+    public ModuleArtifact(String siteKey, String moduleName, String version, String groupId, String artifactUrl, String sourceUrl,
+                          String sha256) {
         this.siteKey = siteKey;
         this.moduleName = moduleName;
         this.version = version;
         this.groupId = groupId;
         this.artifactUrl = artifactUrl;
         this.sourceUrl = sourceUrl;
+        this.sha256 = sha256 == null || sha256.trim().isEmpty() ? null : sha256.trim().toLowerCase();
     }
 
     public String getSiteKey() {
@@ -69,5 +78,15 @@ public final class ModuleArtifact {
 
     public String getSourceUrl() {
         return sourceUrl;
+    }
+
+    /** The SHA-256 the version states for its archive, in lowercase hexadecimal, or null. */
+    public String getSha256() {
+        return sha256;
+    }
+
+    /** True when the archive is on another host than the store, which serves it through its proxy. */
+    public boolean isExternal() {
+        return artifactUrl != null && (artifactUrl.startsWith("https://") || artifactUrl.startsWith("http://"));
     }
 }

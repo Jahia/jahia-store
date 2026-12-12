@@ -164,6 +164,7 @@
  - versionNumber (string) indexed=no
  - status (string) indexed=no
  - artifactUrl (string) indexed=no
+ - sha256 (string) indexed=no
  - requestedBy (string) indexed=no
  - requestedAt (date) indexed=no
  - reason (string) indexed=no

@@ -1,0 +1,60 @@
+package org.jahia.modules.forge.validation;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import org.apache.commons.codec.digest.DigestUtils;
+import org.junit.jupiter.api.Test;
+
+class IntegrityValidatorTest {
+
+    private static final String ARCHIVE = "the archive";
+    private static final String SHA256_OF_ANOTHER = "f9f3b6ae6a7f0a4d0b0cbc0f0d6d9f5b4a8e2a2c2a7c6c0c0e7a5e2d0f6f7a11";
+
+    private static ModuleArtifact external(String sha256) {
+        return new ModuleArtifact("store", "my-module", "1.0.0", "org.example", "https://downloads.example.com/my-module-1.0.0.jar",
+                "https://git.example.com/my-module", sha256);
+    }
+
+    private static ValidationResult compare(ModuleArtifact artifact) throws IOException {
+        return IntegrityValidator.compare(artifact, new ByteArrayInputStream(ARCHIVE.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    @Test
+    void anArchiveTheStoreHoldsPasses() {
+        ModuleArtifact local = new ModuleArtifact("store", "my-module", "1.0.0", "org.example",
+                "/modules/mavenproxy/store/org/example/my-module/1.0.0/my-module-1.0.0.jar", null);
+
+        assertThat(local.isExternal()).isFalse();
+        assertThat(new IntegrityValidator().validate(local).getStatus()).isEqualTo(ValidationStatus.APPROVED);
+    }
+
+    @Test
+    void anArchiveOfAnotherHostWithoutSha256IsRejectedBeforeAnyDownload() {
+        ValidationResult result = new IntegrityValidator().validate(external(null));
+
+        assertThat(result.getStatus()).isEqualTo(ValidationStatus.REJECTED);
+        assertThat(result.getComments().get(0)).contains("states no sha256");
+    }
+
+    @Test
+    void anArchiveWithTheStatedSha256Passes() throws IOException {
+        String actual = DigestUtils.sha256Hex(ARCHIVE);
+
+        ValidationResult result = compare(external(actual.toUpperCase()));
+
+        assertThat(result.getStatus()).isEqualTo(ValidationStatus.APPROVED);
+        assertThat(result.getComments().get(0)).contains(actual);
+    }
+
+    @Test
+    void anArchiveWithAnotherSha256IsRejectedWithBothValues() throws IOException {
+        ValidationResult result = compare(external(SHA256_OF_ANOTHER));
+
+        assertThat(result.getStatus()).isEqualTo(ValidationStatus.REJECTED);
+        assertThat(result.getComments().get(0)).contains(SHA256_OF_ANOTHER)
+                .contains(DigestUtils.sha256Hex(ARCHIVE));
+    }
+}

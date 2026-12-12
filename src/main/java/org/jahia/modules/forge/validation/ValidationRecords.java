@@ -53,6 +53,7 @@ public final class ValidationRecords {
     static final String P_MODULE = "moduleName";
     static final String P_VERSION = "versionNumber";
     static final String P_ARTIFACT_URL = "artifactUrl";
+    static final String P_SHA256 = "sha256";
     static final String P_REQUESTED_BY = "requestedBy";
     static final String P_REQUESTED_AT = "requestedAt";
     static final String P_REASON = "reason";
@@ -103,7 +104,8 @@ public final class ValidationRecords {
         checks.sort((a, b) -> a.getOrder() != b.getOrder() ? Integer.compare(a.getOrder(), b.getOrder()) : a.getKey().compareTo(b.getKey()));
         String siteKey = StringUtils.substringBetween(node.getPath(), JahiaSitesService.SITES_JCR_PATH + "/", "/");
         return new ValidationRecord(siteKey, string(node, P_MODULE), string(node, P_VERSION),
-                ValidationStatus.of(string(node, P_STATUS)), string(node, P_ARTIFACT_URL), string(node, P_REQUESTED_BY),
+                ValidationStatus.of(string(node, P_STATUS)), string(node, P_ARTIFACT_URL), string(node, P_SHA256),
+                string(node, P_REQUESTED_BY),
                 date(node, P_REQUESTED_AT), string(node, P_REASON), checks);
     }
 
@@ -147,6 +149,7 @@ public final class ValidationRecords {
         record.setProperty(P_MODULE, artifact.getModuleName());
         record.setProperty(P_VERSION, artifact.getVersion());
         record.setProperty(P_ARTIFACT_URL, StringUtils.defaultString(artifact.getArtifactUrl()));
+        record.setProperty(P_SHA256, StringUtils.defaultString(artifact.getSha256()));
         record.setProperty(P_REQUESTED_BY, StringUtils.defaultString(requestedBy));
         record.setProperty(P_REQUESTED_AT, Calendar.getInstance());
         record.setProperty(P_STATUS, ValidationStatus.PENDING.key());

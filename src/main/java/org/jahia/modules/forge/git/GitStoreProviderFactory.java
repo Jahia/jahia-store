@@ -96,7 +96,7 @@ public class GitStoreProviderFactory implements ProviderFactory {
         dataSource.setRegisteredBy(optional(mountPoint, P_REGISTERED_BY));
         String siteKey = StringUtils.substringBetween(path, JahiaSitesService.SITES_JCR_PATH + "/", "/");
         String moduleName = StringUtils.substringAfterLast(path, "/");
-        dataSource.setPublicationGate(version -> validationService.mayPublish(siteKey, moduleName, version));
+        dataSource.setPublicationGate((version, sha256) -> validationService.mayPublish(siteKey, moduleName, version, sha256));
         dataSource.setCategoryResolver(name -> categoryId(siteKey, name));
 
         ExternalContentStoreProvider provider = externalContentStoreProviderFactory.newProvider();

@@ -144,7 +144,7 @@ public final class GitModuleRegistrations {
         for (GitModule.Version version : module.getVersions()) {
             if (!version.isDisabled()) {
                 artifacts.add(new ModuleArtifact(siteKey, module.getManifest().getName(), version.getNumber(),
-                        module.getManifest().getGroupId(), version.getArtifactUrl(), module.getRepositoryUrl()));
+                        module.getManifest().getGroupId(), version.getArtifactUrl(), module.getRepositoryUrl(), version.getSha256()));
             }
         }
         return artifacts;

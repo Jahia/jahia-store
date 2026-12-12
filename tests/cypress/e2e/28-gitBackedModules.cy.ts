@@ -1,5 +1,5 @@
 import {createSite, createUser, deleteSite, deleteUser, grantRoles, publishAndWaitJobEnding} from '@jahia/cypress';
-import {GitModule, GitRepositoryInJahia, gitModulesOf, storeBranchSetting, storeFiles, unregisterGitModule} from '../support/gitStore';
+import {GitModule, GitRepositoryInJahia, gitModulesOf, proxyUrl, storeBranchSetting, storeFiles, unregisterGitModule} from '../support/gitStore';
 import {MyModulesPage} from '../page-object/MyModulesPage';
 import {ModulePage} from '../page-object/ModulePage';
 import {Catalogue} from '../page-object/Catalogue';
@@ -131,7 +131,7 @@ describe('A module read from a git repository', () => {
             .expectOverview('live in a git repository')
             .expectOverviewImage('overview.png')
             .expectYoutubeVideo('dQw4w9WgXcQ')
-            .expectDownloadOf('1.1.0', artifact('1.1.0'))
+            .expectDownloadOf('1.1.0', proxyUrl(siteKey, sampleModule, '1.1.0'))
             .expectNoControls()
             .tab('Installation')
             .open()
@@ -154,7 +154,7 @@ describe('A module read from a git repository', () => {
         });
     });
 
-    it('a visitor sees the released versions only, each with its notes, its artefact, its tag and its changelog', () => {
+    it('a visitor sees the released versions only, each with its notes, its download through the store, its tag and its changelog', () => {
         cy.logout();
         const versions = ModulePage.visit(siteKey, sampleModule.name).openVersions();
         versions.expectCount(2).expectAbsent('2.0.0');
@@ -162,7 +162,7 @@ describe('A module read from a git repository', () => {
             .version('1.1.0')
             .expectReleased()
             .expectNotes('faster')
-            .expectDownload(artifact('1.1.0'))
+            .expectDownload(proxyUrl(siteKey, sampleModule, '1.1.0'))
             .expectTag('v1.1.0', 'https://git.example.com/cy-git-module/tags/v1.1.0')
             .expectChangelogLink('https://git.example.com/cy-git-module/changes/v1.1.0');
         versions.version('1.0.0').expectReleased().expectNotes('First release');
@@ -182,8 +182,8 @@ describe('A module read from a git repository', () => {
         cy.login();
         repository.publish(filesWithOverview(sampleModuleWith200Released), 'release 2.0.0');
         cy.login(developer.username, developer.password);
-        const page = ModulePage.visit(siteKey, sampleModule.name).expectDownloadOf('1.1.0', artifact('1.1.0'));
-        page.refreshFromGit().expectDownloadOf('2.0.0', artifact('2.0.0'));
+        const page = ModulePage.visit(siteKey, sampleModule.name).expectDownloadOf('1.1.0', proxyUrl(siteKey, sampleModule, '1.1.0'));
+        page.refreshFromGit().expectDownloadOf('2.0.0', proxyUrl(siteKey, sampleModule, '2.0.0'));
         page.openVersions().version('2.0.0').expectReleased().expectNotes('Released at last');
         Catalogue.of(siteKey).expectVersions(sampleModule.name, ['2.0.0', '1.1.0', '1.0.0']);
     });
