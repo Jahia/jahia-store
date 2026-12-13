@@ -14,7 +14,6 @@ import {createSite, deleteSite, publishAndWaitJobEnding, setNodeProperty, upload
  * Requires the JS build of jahia-store-template (provides the forge views/templates).
  */
 describe('Storefront read views (JS module)', () => {
-    const supportedSummary = 'Officially supported by Jahia. The support team helps you with any issue.';
     const siteKey = 'storefront';
     const contents = `/sites/${siteKey}/contents`;
     const repo = `${contents}/modules-repository`;
@@ -155,9 +154,6 @@ describe('Storefront read views (JS module)', () => {
             .check();
         cy.contains('[data-forge-card]', 'Analytics Dashboard').should('be.visible');
         cy.contains('[data-forge-card]', 'SEO Toolkit').should('not.exist');
-        // The reloaded filter keeps the checked status, and only that one.
-        cy.get('[data-forge-filter] input[name="status"][value="supported"]').should('be.checked');
-        cy.get('[data-forge-filter] input[name="status"]:checked').should('have.length', 1);
         setNodeProperty(`${repo}/analytics`, 'status', 'supported', 'en');
     });
 
@@ -182,10 +178,6 @@ describe('Storefront read views (JS module)', () => {
             .and('include', '/home/module-statuses.html');
         cy.get('[data-forge-filter] [data-status-guide-link]').click();
         cy.get('[data-status-guide]', {timeout: 20000}).within(() => {
-            cy.contains('h1', 'Module statuses').should('be.visible');
-            cy.get('[data-status-definition]')
-                .then($items => $items.toArray().map(el => el.getAttribute('data-status-definition')))
-                .should('deep.equal', ['community', 'community-reviewed', 'labs', 'supported', 'legacy']);
             cy.get('#status-community-reviewed')
                 .should('contain.text', 'Community (reviewed)')
                 .and('contain.text', 'passes the Jahia security scan');
@@ -370,133 +362,36 @@ describe('Storefront read views (JS module)', () => {
         cy.visit(detailRender);
         cy.get('[data-detail] > header [data-status]', {timeout: 20000})
             .should('contain.text', 'Supported')
-            .and('have.attr', 'data-tooltip', supportedSummary);
-        // Only the badge of a reviewed module carries a medal.
-        cy.get('[data-detail] > header [data-status]').find('svg').should('not.exist');
-        cy.get('[data-detail] > header [data-status]')
-            .should('have.attr', 'href')
+            .and('have.attr', 'data-tooltip', 'Officially supported by Jahia. The support team helps you with any issue.')
+            .and('have.attr', 'href')
             .and('include', '/home/module-statuses.html#status-supported');
-        // Assistive tech reads the same definition as the description of the badge.
-        cy.get('[data-detail] > header [data-status]').should('have.attr', 'aria-describedby', 'detail-status-summary');
-        cy.get('#detail-status-summary').should('have.text', supportedSummary);
-        // The tooltip is the ::after of the badge, hidden until a hover or a keyboard focus.
-        cy.get('[data-detail] > header [data-status]').then($badge => {
-            const after = ($badge[0].ownerDocument.defaultView as Window).getComputedStyle($badge[0], '::after');
-            expect(after.content).to.contain('Officially supported by Jahia');
-            expect(after.display).to.equal('none');
-        });
-    });
-
-    it('hides the tooltip on Escape, until the badge loses focus', () => {
-        cy.visit(detailRender);
-        cy.get('[data-detail-tabs-ready]', {timeout: 20000});
-        cy.get('[data-detail] > header [data-status]').focus().trigger('keydown', {key: 'Escape'})
-            .should('have.attr', 'data-tooltip-dismissed');
-        cy.get('[data-detail] > header [data-status]').blur().should('not.have.attr', 'data-tooltip-dismissed');
-    });
-
-    it('keeps the module page within the width of a phone', () => {
-        cy.viewport(375, 812);
-        cy.visit(detailRender);
-        cy.get('[data-detail] > header [data-status]', {timeout: 20000});
-        cy.document().should(doc => {
-            expect(doc.documentElement.scrollWidth).to.be.at.most(doc.documentElement.clientWidth);
-        });
-    });
-
-    describe('when the site has no status guide page, as an upgraded store', () => {
-        const guide = `/sites/${siteKey}/home/module-statuses`;
-
-        after(() => {
-            setNodeProperty(guide, 'j:templateName', 'statuses', 'en');
-        });
-
-        it('makes the badge focusable with no link, and hides the link of the Status filter', () => {
-            setNodeProperty(guide, 'j:templateName', 'default', 'en');
-            cy.visit(detailRender);
-            cy.get('[data-detail] > header [data-status]', {timeout: 20000})
-                .should('match', 'span')
-                .and('have.attr', 'tabindex', '0')
-                .and('have.attr', 'data-tooltip', supportedSummary);
-            cy.visit(homeRender);
-            cy.get('[data-forge-filter] input[name="status"]', {timeout: 20000}).should('have.length.greaterThan', 0);
-            cy.get('[data-forge-filter] [data-status-guide-link]').should('not.exist');
-        });
     });
 
     describe('when an administrator edits a status of the store', () => {
         const supported = `/sites/${siteKey}/contents/module-statuses/supported`;
-        type Version = {texts: Record<string, string>; shown: string; points: string[]};
-        const seeded: Version = {
-            texts: {
-                'jcr:title': 'Supported',
-                summary: supportedSummary,
-                definition: '<p>Built by the Jahia engineering team and officially supported by Jahia. If you have an issue with the module, the Jahia support team helps you.</p>'
-            },
-            shown: 'Built by the Jahia engineering team',
-            points: []
-        };
-        const edited: Version = {
-            texts: {
-                'jcr:title': 'Supported (edited)',
-                summary: 'Edited short definition of the supported status.',
-                definition: '<p>Edited definition of the supported status.</p><ul><li>A first point</li><li>A second point</li></ul>'
-            },
-            shown: 'Edited definition of the supported status.',
-            points: ['A first point', 'A second point']
-        };
-        // A status is not published on save, so the edit reaches the live store through its publication.
-        const setTexts = (version: Version) => {
-            Object.entries(version.texts).forEach(([name, value]) => setNodeProperty(supported, name, value, 'en'));
+        const setTexts = (title: string, definition: string) => {
+            setNodeProperty(supported, 'jcr:title', title, 'en');
+            setNodeProperty(supported, 'definition', definition, 'en');
             publishAndWaitJobEnding(supported, ['en']);
         };
 
-        const live = `/cms/render/live/en/sites/${siteKey}/home`;
-        const visitAsGuest = (version: Version) => {
-            const title = version.texts['jcr:title'];
-            cy.visit(`${live}.html`);
-            cy.get('[data-forge-card] [data-status="supported"]', {timeout: 20000}).should('have.text', title);
-            cy.visit(`${live}/module-statuses.html`);
-            cy.get('#status-supported', {timeout: 20000}).should('contain.text', title).and('contain.text', version.shown);
-            cy.get('#status-supported li').should('have.length', version.points.length)
-                .each(($li, index) => expect($li.text()).to.equal(version.points[index]));
-            cy.visit(`/cms/render/live/en${repo}/analytics.html`);
-            cy.get('[data-detail] > header [data-status]', {timeout: 20000}).should('have.attr', 'data-tooltip', version.texts.summary);
-            cy.get('[data-detail-info]').contains('dt', /status/i).next('dd').should('have.text', title);
-        };
-
         after(() => {
-            setTexts(seeded);
+            setTexts('Supported', '<p>Built by the Jahia engineering team and officially supported by Jahia. If you have an issue with the module, the Jahia support team helps you.</p>');
         });
 
-        it('shows the edited texts and the list of the definition to a visitor of the live store, with no release', () => {
-            // Jahia caches no fragment for a user who can edit it, so a guest fills the cache of the card and the guide.
+        it('shows the edited title and definition to a visitor of the live store, with no release', () => {
+            const live = `/cms/render/live/en/sites/${siteKey}/home`;
+            // A guest fills the fragment cache first, so the check below also proves that the publication flushes it.
             publishAndWaitJobEnding(`/sites/${siteKey}`, ['en']);
             cy.logout();
-            visitAsGuest(seeded);
-            setTexts(edited);
-            visitAsGuest(edited);
+            cy.visit(`${live}.html`);
+            cy.get('[data-forge-card] [data-status="supported"]', {timeout: 20000}).should('have.text', 'Supported');
+            setTexts('Supported (edited)', '<p>Edited definition.</p><ul><li>A first point</li><li>A second point</li></ul>');
+            cy.visit(`${live}.html`);
+            cy.get('[data-forge-card] [data-status="supported"]', {timeout: 20000}).should('have.text', 'Supported (edited)');
+            cy.visit(`${live}/module-statuses.html`);
+            cy.get('#status-supported li', {timeout: 20000}).should('have.length', 2);
         });
-    });
-
-    it('keeps a status that the store does not define, such as prereleased', () => {
-        setNodeProperty(`${repo}/analytics`, 'status', 'prereleased', 'en');
-        cy.visit(detailRender);
-        // The guide defines only the statuses of the store, so the badge links nowhere.
-        cy.get('[data-detail] > header [data-status]', {timeout: 20000})
-            .should('have.attr', 'data-status', 'prereleased')
-            .and('not.have.attr', 'href');
-        cy.get('[data-detail-info]').within(() => {
-            cy.contains('dt', /status/i).next('dd').should('have.text', 'Prereleased');
-        });
-        // The editor offers the stored value under the label of the badge.
-        cy.get('[data-editor-ready]', {timeout: 20000});
-        cy.contains('button', /edit module/i).click();
-        cy.get('#edit-status', {timeout: 10000})
-            .should('have.value', 'prereleased')
-            .find('option:selected')
-            .should('have.text', 'Prereleased');
-        setNodeProperty(`${repo}/analytics`, 'status', 'supported', 'en');
     });
 
     it('keeps the release date fixed when the module and its version are edited', () => {

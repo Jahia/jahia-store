@@ -4,33 +4,25 @@
 
 ### Added
 
-- **Module statuses are content of each store.** The new type *Module status* (`jnt:forgeModuleStatus`)
-  holds a title, a short definition and a rich-text definition. A store keeps its statuses, in order, in
-  *contents/module-statuses* (`jnt:forgeModuleStatusList`). An administrator edits, translates, reorders
-  or adds a status in jContent, and publishes it, with no new release of the module.
-- **Community (reviewed) status.** On install or upgrade, the module gives each store the statuses
-  Community, Community (reviewed), Labs, Supported and Legacy, in English and French. It adds each of these
-  statuses that a store lacks, and publishes it. It never changes a status that exists. A module or package can take the new
-  status `community-reviewed`.
-- The status field of a module or package in jContent offers the statuses of its store, labeled by their
-  titles. A module keeps its stored status value, which is the name of a status.
+- **Module statuses are content of each store.** A store keeps its statuses, in order, in
+  *contents/module-statuses*: one *Module status* per value, with a title, a short definition and a rich-text
+  definition. An administrator edits, translates, reorders or adds a status in jContent, with no release. The
+  status field of a module offers the statuses of its store, labeled by their titles.
+- **Community (reviewed) status.** A module can take the status `community-reviewed`.
 
 ### Changed
 
-- The `prereleased` status is no longer offered. A module that holds it keeps it. To offer it again, add a
-  *Module status* named `prereleased` to the statuses of the store.
-- The repository no longer checks the value of the `status` field. jContent offers only the statuses of
-  the store, but a GraphQL or JCR write can store another value. The storefront shows that value, with a
-  capital first letter, as its label, with no definition.
+- The repository no longer checks the value of `status`, and `prereleased` is no longer offered. A module
+  keeps its stored value.
 
 ### What to do
 
-- Deploy with `jahia-store-template` 5.2.0, which reads the statuses of the store.
-- To change the label of a status, edit its title, and never rename it: its name is the value that the
-  modules store.
-- Keep the status `community` in each store, because a new module takes it.
-- Publish a new status before a module takes it. Until then, the storefront shows its name instead of its
-  title.
+- Deploy with `jahia-store-template` 5.2.0, whose import seeds the statuses of a new store.
+- An existing store gets its statuses once, in jContent: create a site on the template set, export its
+  *contents/module-statuses*, import it into the *contents* folder of the store, publish it, then delete the
+  site.
+- Edit the title of a status and never rename it, because its name is the value that the modules store.
+  Keep `community`, which a new module takes.
 
 ## 5.2.0 (2026-11-18)
 
