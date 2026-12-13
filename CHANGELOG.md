@@ -1,6 +1,16 @@
 # Changelog
 
-## 5.3.0 (unreleased)
+## Unreleased
+
+> **For administrators: a site administrator now needs write access to the categories they manage.**
+> The store's category screen (set the root category, add and delete categories) now acts with the
+> user's own rights on `/sites/systemsite/categories`, as the title update already did. A server
+> administrator is not affected. A site administrator has no write access to that tree by default, so
+> after the upgrade the screen refuses these operations for them. To let a site administrator manage their
+> store's categories, create a category for the store and grant them, on that category, a role with write
+> access, for example `editor`. Then they set it as the store's root category. A
+> root category that a site administrator chose before the upgrade stays stored, but they can no longer
+> add or delete categories under it unless they hold write access there.
 
 ### Added
 
@@ -23,6 +33,57 @@
   site.
 - Edit the title of a status and never rename it, because its name is the value that the modules store.
   Keep `community`, which a new module takes.
+
+### Security
+
+- **SEC-1037: slow downloads through the store could hold the server's request threads.** The store's
+  download proxy, `/modules/mavenproxy`, relays artifacts from the store's Maven repository, also to
+  anonymous visitors of a public store. It copied each artifact with no time or size limit. Jahia lends
+  it only 2 connections to the repository server at a time, so a slow or very large download held a
+  request thread for as long as it lasted, and each download queued behind it held one more for up to
+  3 minutes. A download now waits at most 10 seconds for a connection, then gets a 503 answer. It stops
+  after 5 minutes, and an artifact larger than 200 MiB, the store's upload limit, is refused. The proxy
+  now also sends the artifact's length, so a client sees a stopped download as incomplete.
+
+  **Who is impacted:** public stores, whose downloads are open to anonymous visitors.
+
+  **What to do:** nothing. An artifact larger than 200 MiB can no longer be downloaded through the
+  store's proxy.
+
+- **SEC-1016: the store roles screen could be made slow with users that do not exist.** The store
+  granted a role to any user or group name it received, without checking that the user or group exists.
+  Each stored name then cost one more query every time the store roles screen was opened, so a few dozen
+  made it about 100 times slower. The store now grants a role only to an existing user or group, as
+  Jahia's own role screen does, and the roles screen looks names up in batches. Entries that already
+  exist stay listed, and you can still remove them.
+
+  **Who is impacted:** sites whose site administrators are not fully trusted.
+
+  **What to do:** nothing. To clean up, open the store roles screen and remove the members that are not
+  real users or groups.
+
+- **SEC-1013: a site administrator could add and delete categories that every site uses.** Jahia keeps
+  categories in one tree, `/sites/systemsite/categories`, shared by every site. The store let a site
+  administrator choose any category of that tree as the root of their store, even the top of the tree,
+  and then add and delete categories below it with the rights of the system, not their own. Setting the
+  root now requires write access to the chosen category, and adding and deleting a category run with the
+  user's own rights.
+
+  **Who is impacted:** sites where a site administrator is not also a server administrator.
+
+  **What to do:** see the note for administrators above.
+
+- **SEC-1012: a package upload could write a node outside its own modules list.** A package lists its
+  modules under its version, one node per inner jar, named after the inner jar's `Bundle-SymbolicName`.
+  The upload used that name as a relative path, so a crafted name such as `../../../other/...` placed the
+  node anywhere the uploader can write, including in another developer's package. The upload now refuses
+  a package whose inner modules do not all have a plain OSGi symbolic name (letters, digits, `_`, `-`,
+  separated by dots), and a `Jahia-Package-Version` that is not a plain version token, before it writes
+  any node. It answers with the "missing manifest attribute" error and logs the refused name.
+
+  **Who is impacted:** stores where people who are not administrators can upload packages.
+
+  **What to do:** nothing. A package built by the Jahia tools already uses plain symbolic names.
 
 ## 5.2.0 (2026-11-18)
 

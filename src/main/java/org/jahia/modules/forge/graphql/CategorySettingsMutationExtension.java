@@ -28,6 +28,7 @@ public final class CategorySettingsMutationExtension {
     private static final String PERMISSION = "siteAdminForgeSettings";
     private static final String JCR_TITLE = "jcr:title";
     private static final String JNT_CATEGORY = "jnt:category";
+    private static final String JCR_WRITE = "jcr:write";
     private static final String WORKSPACE_DEFAULT = "default";
     private static final String CURRENT_SEGMENT = ".";
     private static final String PARENT_SEGMENT = "..";
@@ -48,6 +49,9 @@ public final class CategorySettingsMutationExtension {
                 throw new AccessDeniedException("The root category must be under "
                         + ForgeCategoryScope.CATEGORIES_ROOT_PATH + ": " + rootCategoryUuid);
             }
+            // SEC-1013: the store writes below its root, so only a caller who may write the category
+            // can choose it.
+            asWritableByCaller(category);
             // The root reference now lives in per-site OSGi config (not jmix:forgeSettings),
             // preserving the connection/branding fields written by ForgeSettings.
             final ForgeSettingsService service = ForgeSettingsMutationExtension.service();
@@ -62,10 +66,11 @@ public final class CategorySettingsMutationExtension {
         validateCategoryName(name);
 
         return execute(siteKey, session -> {
-            final JCRNodeWrapper root = resolveRoot(session, siteKey);
+            // SEC-1013: the write runs in the caller's own session, so JCR ACLs decide.
+            final JCRNodeWrapper root = asWritableByCaller(resolveRoot(session, siteKey));
             final String safeName = JCRContentUtils.findAvailableNodeName(root, name);
             final JCRNodeWrapper category = root.addNode(safeName, JNT_CATEGORY);
-            session.save();
+            callerSession().save();
             return category.getIdentifier();
         });
     }
@@ -114,8 +119,9 @@ public final class CategorySettingsMutationExtension {
             // ACLs — without this a site admin could delete any node by UUID.
             final JCRNodeWrapper node = resolveCategory(session, uuid);
             assertManagedBySite(session, siteKey, node);
-            node.remove();
-            session.save();
+            // SEC-1013: the delete runs in the caller's own session, so JCR ACLs decide.
+            asWritableByCaller(node).remove();
+            callerSession().save();
             return Boolean.TRUE;
         });
     }
@@ -199,6 +205,34 @@ public final class CategorySettingsMutationExtension {
             throw new AccessDeniedException(
                     "Category " + category.getPath() + " is not within the site's root category");
         }
+    }
+
+    /**
+     * Return {@code category} as the caller's own session sees it, when the caller may write it
+     * (SEC-1013). The categories of {@code /sites/systemsite/categories} are shared by every site, so
+     * the site permission that opens these operations does not say which of them the caller may
+     * change: their JCR rights decide. A server administrator may write everywhere. A site
+     * administrator may write only where a server administrator granted a role, and is refused
+     * elsewhere, whoever chose the store's root. A node the caller cannot read is refused the same way.
+     */
+    private static JCRNodeWrapper asWritableByCaller(JCRNodeWrapper category) throws RepositoryException {
+        final JCRNodeWrapper own;
+        try {
+            own = callerSession().getNodeByIdentifier(category.getIdentifier());
+        } catch (ItemNotFoundException e) {
+            // Same answer as a missing node: Jahia hides what the caller cannot read.
+            throw new AccessDeniedException("No such category: " + category.getIdentifier());
+        }
+        if (!own.hasPermission(JCR_WRITE)) {
+            throw new AccessDeniedException("You cannot write the category " + own.getPath()
+                    + ": ask a server administrator for a role on it");
+        }
+        return own;
+    }
+
+    /** The caller's own session on the default workspace, where the shared category tree is edited. */
+    private static JCRSessionWrapper callerSession() throws RepositoryException {
+        return JCRSessionFactory.getInstance().getCurrentUserSession(WORKSPACE_DEFAULT);
     }
 
     private static <T> T execute(String siteKey, JCRCallback<T> work) {

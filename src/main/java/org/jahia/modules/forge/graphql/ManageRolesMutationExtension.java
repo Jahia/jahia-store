@@ -37,6 +37,13 @@ public final class ManageRolesMutationExtension {
             throw new ForgeSettingsException("Role not permitted: " + role, null);
         }
         return execute(siteKey, session -> {
+            // SEC-1016: core grantRoles writes an ACE for any name, so a fabricated principal would
+            // persist and cost every later read of this screen. Grant only a principal the screen's
+            // own search can find.
+            if (!ManageRolesQueryExtension.principalExists(session, siteKey, principalType, principalName)) {
+                throw new ForgeSettingsException("No such user or group: " + principalName, null);
+            }
+
             final JCRNodeWrapper site = session.getNode(SITES_PATH + siteKey);
             site.grantRoles(principalType.toPrincipalKey(principalName),
                     new HashSet<>(Collections.singletonList(role)));

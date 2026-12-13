@@ -1,0 +1,17 @@
+query GetLiveVersionDates($path: String!) {
+    jcr(workspace: LIVE) {
+        nodeByPath(path: $path) {
+            children(typesFilter: {types: ["jnt:forgeModuleVersion"]}) {
+                nodes {
+                    name
+                    lastModified: property(name: "jcr:lastModified") {
+                        value
+                    }
+                    published: property(name: "published") {
+                        value
+                    }
+                }
+            }
+        }
+    }
+}
