@@ -381,9 +381,11 @@ describe('Storefront read views (JS module)', () => {
 
         it('shows the edited title and definition to a visitor of the live store, with no release', () => {
             const live = `/cms/render/live/en/sites/${siteKey}/home`;
-            // A guest fills the fragment cache first, so the check below also proves that the publication flushes it.
+            // A guest fills the fragment cache of both pages first, so the checks below also prove that the publication flushes it.
             publishAndWaitJobEnding(`/sites/${siteKey}`, ['en']);
             cy.logout();
+            cy.visit(`${live}/module-statuses.html`);
+            cy.get('#status-supported', {timeout: 20000}).should('contain.text', 'Built by the Jahia engineering team');
             cy.visit(`${live}.html`);
             cy.get('[data-forge-card] [data-status="supported"]', {timeout: 20000}).should('have.text', 'Supported');
             setTexts('Supported (edited)', '<p>Edited definition.</p><ul><li>A first point</li><li>A second point</li></ul>');

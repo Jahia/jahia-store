@@ -69,11 +69,22 @@ class ForgeStatusChoiceListInitializerTest {
     }
 
     @Test
-    @DisplayName("offers nothing when the store has no status list")
+    @DisplayName("offers nothing when the store has no status list, and warns again once the list empties again")
     void noList() throws Exception {
+        ForgeStatusChoiceListInitializer initializer = new ForgeStatusChoiceListInitializer(jcrTemplate);
         when(session.nodeExists(LIST)).thenReturn(false);
 
-        assertThat(choices()).isEmpty();
+        assertThat(choices(initializer)).isEmpty();
+        assertThat(initializer.warned).containsExactly(LIST);
+
+        when(session.nodeExists(LIST)).thenReturn(true);
+        List<JCRNodeWrapper> nodes = Collections.singletonList(status("community", "Community"));
+        JCRNodeIteratorWrapper children = mock(JCRNodeIteratorWrapper.class);
+        when(children.iterator()).thenReturn(nodes.iterator());
+        when(list.getNodes()).thenReturn(children);
+
+        assertThat(choices(initializer)).hasSize(1);
+        assertThat(initializer.warned).isEmpty();
     }
 
     @Test
@@ -85,8 +96,12 @@ class ForgeStatusChoiceListInitializerTest {
     }
 
     private List<ChoiceListValue> choices() {
-        return new ForgeStatusChoiceListInitializer(jcrTemplate).getChoiceListValues(null, null, RECEIVED,
-                Locale.FRENCH, Collections.singletonMap("contextParent", parent));
+        return choices(new ForgeStatusChoiceListInitializer(jcrTemplate));
+    }
+
+    private List<ChoiceListValue> choices(ForgeStatusChoiceListInitializer initializer) {
+        return initializer.getChoiceListValues(null, null, RECEIVED, Locale.FRENCH,
+                Collections.singletonMap("contextParent", parent));
     }
 
     private static JCRNodeWrapper status(String name, String title) throws RepositoryException {

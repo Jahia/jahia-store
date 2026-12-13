@@ -69,7 +69,13 @@ describe('Module statuses of a store', () => {
     type Status = {name: string; displayName: string; summary: {value: string} | null; definition: {value: string} | null};
     type Field = {name: string; valueConstraints: {value: {string: string}; displayValue: string}[]};
 
-    before(() => {
+    before(function () {
+        cy.request({url: '/modules/jahia-store-template/dist/client/components/forge/ModuleEditor.client.tsx.js', failOnStatusCode: false}).then(res => {
+            if (res.status !== 200) {
+                cy.log('jahia-store-template JS module not deployed — skipping the status suite');
+                this.skip();
+            }
+        });
         cy.login();
         try {
             deleteSite(siteKey);
@@ -86,7 +92,10 @@ describe('Module statuses of a store', () => {
         deleteSite(siteKey);
     });
 
-    ['en', 'fr'].forEach(language => {
+    [
+        {language: 'en', supported: 'Officially supported by Jahia.'},
+        {language: 'fr', supported: 'Supporté officiellement par Jahia.'}
+    ].forEach(({language, supported}) => {
         it(`gives a new store one live status per value, with its texts in ${language}`, () => {
             cy.apollo({query: getModuleStatuses, variables: {listPath, workspace: 'LIVE', language}})
                 .its('data.jcr.nodeByPath.children.nodes')
@@ -96,6 +105,7 @@ describe('Module statuses of a store', () => {
                         expect(n.summary?.value, `the summary of ${n.name}`).to.not.be.empty;
                         expect(n.definition?.value, `the definition of ${n.name}`).to.not.be.empty;
                     });
+                    expect(nodes.find(n => n.name === 'supported').summary.value).to.contain(supported);
                 });
         });
     });

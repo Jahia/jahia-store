@@ -111,6 +111,7 @@ authenticated users are denied (`GqlAccessDeniedException`). This shapes the API
   `<site>/contents/module-statuses` is a status: its name is the value that `status` stores, its title the
   label. The import of `jahia-store-template` seeds them, and `choicelist[forgeStatuses]`
   (`statuses/ForgeStatusChoiceListInitializer`) offers them. Never rename a status: edit its title.
+  jahia-store holds no copy of their texts, and an existing store imports them once, as the changelog states.
 
 ## Published-only rule (JSTORE-SEC-005)
 

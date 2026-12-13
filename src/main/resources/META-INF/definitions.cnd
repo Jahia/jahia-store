@@ -26,6 +26,7 @@
 [jmix:forge] > jmix:droppableContent, jmix:editorialContent mixin
 
 // status: jContent offers the names of the module statuses of the store, but the repository accepts any string.
+// A new module takes community, so each store keeps a status of that name.
 [jmix:forgeElement] mixin
  - forcedRating (string) hidden
  - status (string, choicelist[forgeStatuses]) = 'community' indexed=no autocreated

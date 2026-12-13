@@ -34,8 +34,8 @@ public class ForgeStatusChoiceListInitializer implements ModuleChoiceListInitial
     private static final Logger LOGGER = LoggerFactory.getLogger(ForgeStatusChoiceListInitializer.class);
 
     private final JCRTemplate jcrTemplate;
-    /** The status lists that the log named as empty, so each store gets one warning. */
-    private final Set<String> warned = ConcurrentHashMap.newKeySet();
+    /** The status lists that the log named as empty, so each store gets one warning until it has statuses again. */
+    final Set<String> warned = ConcurrentHashMap.newKeySet();
     private String key = "forgeStatuses";
 
     public ForgeStatusChoiceListInitializer() {
@@ -68,9 +68,11 @@ public class ForgeStatusChoiceListInitializer implements ModuleChoiceListInitial
             JCRTemplate template = jcrTemplate != null ? jcrTemplate : JCRTemplate.getInstance();
             List<ChoiceListValue> choices = template.doExecuteWithSystemSessionAsUser(null,
                     Constants.EDIT_WORKSPACE, locale, session -> statuses(session, listPath));
-            if (choices.isEmpty() && warned.add(listPath)) {
+            if (!choices.isEmpty()) {
+                warned.remove(listPath);
+            } else if (warned.add(listPath)) {
                 LOGGER.warn("No module status under {}: the status field offers no choice. Import the statuses of "
-                        + "the template set there, as the changelog of jahia-store 5.3.0 states", listPath);
+                        + "the template set there, as the changelog of jahia-store states", listPath);
             }
             return choices;
         } catch (RepositoryException | RuntimeException e) {
