@@ -136,7 +136,7 @@ describe('A version is validated before it reaches the public', () => {
             .expectPublishControl()
             .publish();
         cy.logout();
-        ModulePage.visit(siteKey, moduleName).openVersions().version(version).expectValidation('approved').expectValidated('done');
+        ModulePage.visit(siteKey, moduleName).openVersions().version(version).expectNoValidation();
         Catalogue.of(siteKey).expectVersions(moduleName, [version]);
     });
 

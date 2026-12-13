@@ -224,6 +224,12 @@ export class VersionEntry {
         return this;
     }
 
+    /** A visitor sees no validation block: it is for the owner of the module and a store administrator. */
+    expectNoValidation(): VersionEntry {
+        this.entry().find('[data-validation]').should('not.exist');
+        return this;
+    }
+
     /**
      * One step of the validation chain, by the key of its check: grey while it is to do, orange while
      * it is in progress, green once done, red once failed; with a comment the step shows.

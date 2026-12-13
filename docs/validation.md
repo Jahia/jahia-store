@@ -118,7 +118,8 @@ carries.
 
 ## The storefront
 
-The card of a version shows the validation to everyone as a chain of steps: one step per check,
+The card of a version shows the validation to the owner of the module and to a store
+administrator, never to a visitor or to another user, as a chain of steps: one step per check,
 in the order of the checks, with its label, its description, its status and its comments, then a
 last step, "Validated". A step is grey while it has not run, orange while it waits for an answer,
 green once it passes and red once it fails; the last step turns green when every check passed,
