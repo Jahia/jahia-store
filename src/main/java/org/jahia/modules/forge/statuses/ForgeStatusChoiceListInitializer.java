@@ -74,10 +74,32 @@ public class ForgeStatusChoiceListInitializer implements ModuleChoiceListInitial
                 LOGGER.warn("No module status under {}: the status field offers no choice. Import the statuses of "
                         + "the template set there, as the changelog of jahia-store states", listPath);
             }
-            return choices;
+            return withStoredValue(choices, context);
         } catch (RepositoryException | RuntimeException e) {
             LOGGER.warn("Cannot read the module statuses under {}", listPath, e);
-            return values;
+            return withStoredValue(values, context);
+        }
+    }
+
+    /** jContent clears a value that no choice offers, and its save then deletes it, so the stored value stays a choice. */
+    private static List<ChoiceListValue> withStoredValue(List<ChoiceListValue> choices, Map<String, Object> context) {
+        Object node = context.get("contextNode");
+        try {
+            if (!(node instanceof JCRNodeWrapper) || !((JCRNodeWrapper) node).hasProperty("status")) {
+                return choices;
+            }
+            String stored = ((JCRNodeWrapper) node).getProperty("status").getString();
+            for (ChoiceListValue choice : choices) {
+                if (stored.equals(choice.getValue().getString())) {
+                    return choices;
+                }
+            }
+            List<ChoiceListValue> all = new ArrayList<>(choices);
+            all.add(new ChoiceListValue(stored, stored));
+            return all;
+        } catch (RepositoryException e) {
+            LOGGER.warn("Cannot read the status of {}", node, e);
+            return choices;
         }
     }
 

@@ -4,6 +4,7 @@ import org.apache.jackrabbit.core.fs.FileSystem;
 import org.jahia.services.content.JCRCallback;
 import org.jahia.services.content.JCRNodeIteratorWrapper;
 import org.jahia.services.content.JCRNodeWrapper;
+import org.jahia.services.content.JCRPropertyWrapper;
 import org.jahia.services.content.JCRSessionWrapper;
 import org.jahia.services.content.JCRTemplate;
 import org.jahia.services.content.decorator.JCRSiteNode;
@@ -86,6 +87,24 @@ class ForgeStatusChoiceListInitializerTest {
 
         assertThat(choices()).hasSize(1);
         assertThat(initializer.warned).isEmpty();
+    }
+
+    @Test
+    @DisplayName("offers the stored value that no status matches, so a save in jContent keeps it")
+    void keepsStoredValue() throws Exception {
+        when(session.nodeExists(LIST)).thenReturn(false);
+        JCRNodeWrapper module = mock(JCRNodeWrapper.class);
+        JCRSiteNode site = parent.getResolveSite();
+        when(module.getResolveSite()).thenReturn(site);
+        JCRPropertyWrapper status = mock(JCRPropertyWrapper.class);
+        when(status.getString()).thenReturn("prereleased");
+        when(module.hasProperty("status")).thenReturn(true);
+        when(module.getProperty("status")).thenReturn(status);
+
+        List<ChoiceListValue> choices = initializer.getChoiceListValues(null, null, RECEIVED, Locale.FRENCH,
+                Collections.singletonMap("contextNode", module));
+
+        assertThat(choices).extracting(c -> c.getValue().getString()).containsExactly("prereleased");
     }
 
     @Test
