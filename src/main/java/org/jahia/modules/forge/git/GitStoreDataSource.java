@@ -312,7 +312,7 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
                 children.add(videoData(module));
             }
             for (GitModule.Version version : module.getVersions()) {
-                children.add(versionData(module, version));
+                children.add(versionData(version));
             }
             return children;
         }
@@ -360,7 +360,7 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
                 return module.getManifest().getVideo() == null ? null : videoData(module);
             }
             GitModule.Version version = module.version(segments[0]);
-            return version == null ? null : versionData(module, version);
+            return version == null ? null : versionData(version);
         }
         if (NODE_TABS.equals(segments[0])) {
             GitModule.Tab tab = module.tab(segments[1]);
@@ -462,7 +462,7 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
         return new ExternalData(path, path, TYPE_VIDEO, properties);
     }
 
-    private ExternalData versionData(GitModule module, GitModule.Version version) {
+    private ExternalData versionData(GitModule.Version version) {
         String path = "/" + version.getNumber();
         Map<String, String[]> properties = new HashMap<>();
         properties.put("versionNumber", single(version.getNumber()));

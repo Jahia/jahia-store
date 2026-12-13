@@ -54,4 +54,14 @@ class VersionNumbersTest {
 
         assertThat(versions).containsExactly("2.0.0", "1.10.0", "1.9.1", "1.9.0");
     }
+
+    @Test
+    @DisplayName("a segment longer than any number type still orders, and does not fail")
+    void newestFirstWithAVeryLongSegment() {
+        List<String> versions = new ArrayList<>(Arrays.asList("1.0.0", "99999999999999999999999.0", "2.0.0"));
+
+        versions.sort(VersionNumbers.newestFirst());
+
+        assertThat(versions).containsExactly("99999999999999999999999.0", "2.0.0", "1.0.0");
+    }
 }

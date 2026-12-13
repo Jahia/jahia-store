@@ -23,6 +23,7 @@
  */
 package org.jahia.modules.forge.git;
 
+import java.math.BigInteger;
 import java.util.Comparator;
 import java.util.regex.Pattern;
 
@@ -46,13 +47,17 @@ public final class VersionNumbers {
             String[] pb = b.split("\\D+");
             int len = Math.max(pa.length, pb.length);
             for (int i = 0; i < len; i++) {
-                long va = i < pa.length && !pa[i].isEmpty() ? Long.parseLong(pa[i]) : 0;
-                long vb = i < pb.length && !pb[i].isEmpty() ? Long.parseLong(pb[i]) : 0;
-                if (va != vb) {
-                    return Long.compare(vb, va);
+                // A segment is as long as its repository writes it, so it is compared without a size limit.
+                int order = segment(pb, i).compareTo(segment(pa, i));
+                if (order != 0) {
+                    return order;
                 }
             }
             return b.compareTo(a);
         };
+    }
+
+    private static BigInteger segment(String[] segments, int index) {
+        return index < segments.length && !segments[index].isEmpty() ? new BigInteger(segments[index]) : BigInteger.ZERO;
     }
 }

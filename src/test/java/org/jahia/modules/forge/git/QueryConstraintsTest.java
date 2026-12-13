@@ -40,6 +40,9 @@ class QueryConstraintsTest {
     /** An object of the query object model that answers each getter with the value named after it. */
     @SuppressWarnings("unchecked")
     private static <T> T qom(Class<T> type, Object... namedValues) {
+        if (namedValues.length % 2 != 0) {
+            throw new IllegalArgumentException("A name without its value: " + namedValues[namedValues.length - 1]);
+        }
         Map<String, Object> answers = new HashMap<>();
         for (int i = 0; i < namedValues.length; i += 2) {
             answers.put((String) namedValues[i], namedValues[i + 1]);
