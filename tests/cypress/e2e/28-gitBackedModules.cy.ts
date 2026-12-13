@@ -4,6 +4,7 @@ import {MyModulesPage} from '../page-object/MyModulesPage';
 import {ModulePage} from '../page-object/ModulePage';
 import {Catalogue} from '../page-object/Catalogue';
 import {Storefront} from '../page-object/Storefront';
+import {SHARED_CATEGORIES_PATH, createSharedCategory, deleteSharedCategory} from '../support/sharedCategories';
 import {DocumentNode} from 'graphql';
 
 /**
@@ -22,7 +23,7 @@ describe('A module read from a git repository', () => {
     let storeBranchBefore = '';
     const islandBundle = '/modules/jahia-store-template/dist/client/components/forge/GitRefreshButton.client.tsx.js';
 
-    const addNodeDoc: DocumentNode = require('graphql-tag/loader!../fixtures/graphql/mutation/addNodeForTest.graphql');
+    const rootCategoryName = 'cy-28-root-categories';
     const setRootCategoryDoc: DocumentNode = require('graphql-tag/loader!../fixtures/graphql/mutation/setRootCategory.graphql');
     const addCategoryDoc: DocumentNode = require('graphql-tag/loader!../fixtures/graphql/mutation/addForgeCategory.graphql');
     // The categories of the store, by name: the module names the first one and never the second.
@@ -88,17 +89,17 @@ describe('A module read from a git repository', () => {
         createSite(siteKey, {languages: 'en', templateSet: 'jahia-store-template', serverName: 'gitstore.local', locale: 'en'});
         createUser(developer.username, developer.password);
         grantRoles(`/sites/${siteKey}`, ['store-developer'], developer.username, 'USER');
-        // The categories exist before the site is published, so the live workspace holds them too.
-        cy.apollo({mutation: addNodeDoc, variables: {parentPath: `/sites/${siteKey}`, name: 'store-categories', primaryNodeType: 'jnt:category'}})
-            .then(result => {
-                cy.apollo({mutation: setRootCategoryDoc, variables: {siteKey, rootCategoryUuid: result.data.jcr.addNode.node.uuid}});
-            });
+        // The root category of a store is in the shared tree of the categories (JSTORE-SEC-001).
+        createSharedCategory(rootCategoryName).then(rootCategoryUuid => {
+            cy.apollo({mutation: setRootCategoryDoc, variables: {siteKey, rootCategoryUuid}});
+        });
         for (const name of ['monitoring', 'reporting']) {
             cy.apollo({mutation: addCategoryDoc, variables: {siteKey, name}}).then(result => {
                 categories[name] = result.data.forge.addCategory;
             });
         }
 
+        publishAndWaitJobEnding(`${SHARED_CATEGORIES_PATH}/${rootCategoryName}`, ['en']);
         publishAndWaitJobEnding(`/sites/${siteKey}`, ['en']);
         repository.publish(filesWithOverview(sampleModule));
     });
@@ -107,6 +108,7 @@ describe('A module read from a git repository', () => {
         cy.login();
         unregisterGitModule(siteKey, sampleModule.name);
         deleteSite(siteKey);
+        deleteSharedCategory(rootCategoryName);
         deleteUser(developer.username);
         storeBranchSetting.write(storeBranchBefore);
     });
