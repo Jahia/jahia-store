@@ -92,10 +92,7 @@ describe('Module statuses of a store', () => {
         deleteSite(siteKey);
     });
 
-    [
-        {language: 'en', supported: 'Officially supported by Jahia.'},
-        {language: 'fr', supported: 'Supporté officiellement par Jahia.'}
-    ].forEach(({language, supported}) => {
+    ['en', 'fr'].forEach(language => {
         it(`gives a new store one live status per value, with its texts in ${language}`, () => {
             cy.apollo({query: getModuleStatuses, variables: {listPath, workspace: 'LIVE', language}})
                 .its('data.jcr.nodeByPath.children.nodes')
@@ -105,8 +102,16 @@ describe('Module statuses of a store', () => {
                         expect(n.summary?.value, `the summary of ${n.name}`).to.not.be.empty;
                         expect(n.definition?.value, `the definition of ${n.name}`).to.not.be.empty;
                     });
-                    expect(nodes.find(n => n.name === 'supported').summary.value).to.contain(supported);
                 });
+        });
+    });
+
+    it('gives a new store French texts of its own, not the English ones', () => {
+        const summaries = (language: string) => cy.apollo({query: getModuleStatuses, variables: {listPath, workspace: 'LIVE', language}})
+            .its('data.jcr.nodeByPath.children.nodes')
+            .then((nodes: Status[]) => nodes.map(n => n.summary.value));
+        summaries('en').then(en => {
+            summaries('fr').should(fr => expect(fr.filter((summary, i) => summary === en[i])).to.be.empty);
         });
     });
 

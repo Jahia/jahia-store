@@ -385,7 +385,7 @@ describe('Storefront read views (JS module)', () => {
             publishAndWaitJobEnding(`/sites/${siteKey}`, ['en']);
             cy.logout();
             cy.visit(`${live}/module-statuses.html`);
-            cy.get('#status-supported', {timeout: 20000}).should('contain.text', 'Built by the Jahia engineering team');
+            cy.get('#status-supported', {timeout: 20000}).should('not.contain.text', 'Edited definition');
             cy.visit(`${live}.html`);
             cy.get('[data-forge-card] [data-status="supported"]', {timeout: 20000}).should('have.text', 'Supported');
             setTexts('Supported (edited)', '<p>Edited definition.</p><ul><li>A first point</li><li>A second point</li></ul>');

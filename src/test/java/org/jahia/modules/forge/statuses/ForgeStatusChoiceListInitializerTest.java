@@ -34,6 +34,7 @@ class ForgeStatusChoiceListInitializerTest {
             Collections.singletonList(new ChoiceListValue("Community", "community"));
 
     private JCRTemplate jcrTemplate;
+    private ForgeStatusChoiceListInitializer initializer;
     private JCRSessionWrapper session;
     private JCRNodeWrapper list;
     private JCRNodeWrapper parent;
@@ -41,6 +42,7 @@ class ForgeStatusChoiceListInitializerTest {
     @BeforeEach
     void setUp() throws Exception {
         jcrTemplate = mock(JCRTemplate.class);
+        initializer = new ForgeStatusChoiceListInitializer(jcrTemplate);
         session = mock(JCRSessionWrapper.class);
         list = mock(JCRNodeWrapper.class);
         when(jcrTemplate.doExecuteWithSystemSessionAsUser(isNull(), eq("default"), eq(Locale.FRENCH), any()))
@@ -69,12 +71,11 @@ class ForgeStatusChoiceListInitializerTest {
     }
 
     @Test
-    @DisplayName("offers nothing when the store has no status list, and warns again once the list empties again")
+    @DisplayName("offers nothing when the store has no status list, and re-arms its warning once the list has statuses")
     void noList() throws Exception {
-        ForgeStatusChoiceListInitializer initializer = new ForgeStatusChoiceListInitializer(jcrTemplate);
         when(session.nodeExists(LIST)).thenReturn(false);
 
-        assertThat(choices(initializer)).isEmpty();
+        assertThat(choices()).isEmpty();
         assertThat(initializer.warned).containsExactly(LIST);
 
         when(session.nodeExists(LIST)).thenReturn(true);
@@ -83,7 +84,7 @@ class ForgeStatusChoiceListInitializerTest {
         when(children.iterator()).thenReturn(nodes.iterator());
         when(list.getNodes()).thenReturn(children);
 
-        assertThat(choices(initializer)).hasSize(1);
+        assertThat(choices()).hasSize(1);
         assertThat(initializer.warned).isEmpty();
     }
 
@@ -96,10 +97,6 @@ class ForgeStatusChoiceListInitializerTest {
     }
 
     private List<ChoiceListValue> choices() {
-        return choices(new ForgeStatusChoiceListInitializer(jcrTemplate));
-    }
-
-    private List<ChoiceListValue> choices(ForgeStatusChoiceListInitializer initializer) {
         return initializer.getChoiceListValues(null, null, RECEIVED, Locale.FRENCH,
                 Collections.singletonMap("contextParent", parent));
     }
