@@ -26,6 +26,7 @@ package org.jahia.modules.forge.proxy;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
@@ -33,6 +34,7 @@ import java.nio.file.Path;
 import java.security.DigestInputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.concurrent.TimeUnit;
 import org.apache.commons.codec.binary.Hex;
 import org.apache.commons.lang.StringUtils;
 import org.apache.jackrabbit.core.fs.FileSystem;
@@ -41,6 +43,8 @@ import org.jahia.data.templates.ModuleReleaseInfo;
 import org.jahia.modules.forge.actions.ActionSecurityUtils;
 import org.jahia.modules.forge.settings.ForgeSettings;
 import org.jahia.modules.forge.settings.ForgeSettingsService;
+import org.jahia.modules.forge.visibility.StoreVisibility;
+import org.jahia.services.content.JCRNodeIteratorWrapper;
 import org.jahia.services.content.JCRNodeWrapper;
 import org.jahia.services.content.JCRSessionFactory;
 import org.jahia.services.content.JCRSessionWrapper;
@@ -180,6 +184,16 @@ public class MavenProxy extends HttpServlet {
                 return;
             }
 
+            // Published-only rule (JSTORE-SEC-005): an artifact of a catalogued module or version that is
+            // still a draft answers 404, like a missing artifact, unless the caller can write the draft
+            // (owner preview). Raw coordinates the catalogue does not list are still served (see above).
+            if (isDraftArtifact(session, siteName, path)) {
+                LOGGER.debug("MavenProxy: refused an artifact of a draft store module on site '{}'",
+                        ActionSecurityUtils.sanitizeForLog(siteName));
+                trySendError(response, HttpServletResponse.SC_NOT_FOUND);
+                return;
+            }
+
             // A git-backed module declares the artefact URL of each version on its version node
             // (docs/git-backed-modules.md), and the store holds no Maven repository for it.
             final JCRNodeWrapper declaredVersion = declaredVersion(session, siteName, path);
@@ -216,6 +230,13 @@ public class MavenProxy extends HttpServlet {
                 return;
             }
             streamArtifact(resolvedUri, releaseInfo, url, response, null);
+        } catch (ConnectionRequestTimeoutException ex) {
+            // Every pooled connection to the repository host is busy: answer now, rather than keep
+            // this request thread waiting in the queue (SEC-1037).
+            LOGGER.warn("MavenProxy: no connection to the repository was free within {} ms", limits.leaseTimeoutMillis);
+            trySendError(response, HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+        } catch (TransferLimitException ex) {
+            stopDownload(response, ex);
         } catch (RepositoryException ex) {
             LOGGER.error("MavenProxy: repository access failed", ex);
             trySendError(response, HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
@@ -226,35 +247,82 @@ public class MavenProxy extends HttpServlet {
     }
 
     /**
-     * @param sha256 the SHA-256 the artefact must have, in lowercase hexadecimal, or null to serve it unchecked
+     * @param releaseInfo the credentials of the Maven repository of the site, or null for an artefact fetched without any
+     * @param sha256      the SHA-256 the artefact must have, in hexadecimal, or null to serve it unchecked
      */
     private void streamArtifact(URI resolvedUri, ModuleReleaseInfo releaseInfo, String url, HttpServletResponse response,
                                 String sha256) throws IOException {
+        final long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(limits.deadlineMillis);
         final CloseableHttpClient httpClient = httpClientService.getHttpClient(url);
         final HttpGet httpMethod = new HttpGet(resolvedUri);
+        // Keep the client's own settings (core's connect and response timeouts) and bound the wait
+        // for a pooled connection, which is 3 minutes by default (SEC-1037).
+        httpMethod.setConfig(httpClientService.getRequestConfigBuilder(httpClient)
+                .setConnectionRequestTimeout(limits.leaseTimeoutMillis, TimeUnit.MILLISECONDS).build());
         if (releaseInfo != null) {
             httpMethod.addHeader("Authorization", "Basic " + Base64.encode((releaseInfo.getUsername() + ":" + releaseInfo.getPassword()).getBytes()));
         }
         try (final CloseableHttpResponse httpResponse = httpClient.execute(httpMethod)) {
             boolean bodyRead = false;
             try {
-                if (sha256 == null) {
-                    IOUtils.copy(httpResponse.getEntity().getContent(), response.getOutputStream());
-                } else {
-                    copyChecked(httpResponse.getEntity().getContent(), sha256, url, response);
+                bodyRead = sha256 == null ? relay(httpResponse, response, deadlineNanos)
+                        : relayChecked(httpResponse, response, deadlineNanos, sha256, url);
+            } finally {
+                if (!bodyRead) {
+                    // Closing a response whose body is not read to its end first reads the rest of
+                    // the body, for as long as the upstream takes. Drop the connection instead.
+                    httpMethod.cancel();
                 }
-            } catch (UnsupportedOperationException ex) {
-                LOGGER.error("MavenProxy: response entity content not readable", ex);
-                trySendError(response, HttpServletResponse.SC_BAD_GATEWAY);
             }
         }
     }
 
+    /** Relays one upstream answer to the caller; true when its body was read to the end. */
+    private boolean relay(CloseableHttpResponse httpResponse, HttpServletResponse response, long deadlineNanos) throws IOException {
+        if (httpResponse.getCode() != HttpServletResponse.SC_OK) {
+            trySendError(response, httpResponse.getCode());
+            return false;
+        }
+        final HttpEntity entity = httpResponse.getEntity();
+        final long length = entity.getContentLength();
+        if (length > limits.maxBytes) {
+            throw tooLarge();
+        }
+        // Force a download and forbid MIME sniffing: the proxy serves anonymous callers and
+        // mirrors the upstream Content-Type, so a compromised/misconfigured Nexus returning
+        // text/html with a script body must not be rendered in the Jahia origin (stored XSS).
+        response.setHeader("Content-Disposition", "attachment");
+        response.setHeader("X-Content-Type-Options", "nosniff");
+        response.setContentType(entity.getContentType());
+        if (length >= 0) {
+            // With the length announced, a client also sees a download that a limit stopped as incomplete.
+            response.setContentLengthLong(length);
+        }
+        try {
+            copyWithinLimits(entity.getContent(), response.getOutputStream(), deadlineNanos);
+            return true;
+        } catch (UnsupportedOperationException ex) {
+            LOGGER.error("MavenProxy: response entity content not readable", ex);
+            trySendError(response, HttpServletResponse.SC_BAD_GATEWAY);
+            return false;
+        }
+    }
+
     /**
-     * Serve an artefact once its SHA-256 is the one its version states. The artefact goes through
-     * a temporary file, because the response cannot be taken back once its first byte is sent.
+     * Relays one upstream answer once its SHA-256 is the one its version states; true when its
+     * body was read to the end. The artefact goes through a temporary file, within the transfer
+     * limits, because the response cannot be taken back once its first byte is sent.
      */
-    private static void copyChecked(InputStream content, String sha256, String url, HttpServletResponse response) throws IOException {
+    private boolean relayChecked(CloseableHttpResponse httpResponse, HttpServletResponse response, long deadlineNanos,
+                                 String sha256, String url) throws IOException {
+        if (httpResponse.getCode() != HttpServletResponse.SC_OK) {
+            trySendError(response, httpResponse.getCode());
+            return false;
+        }
+        final HttpEntity entity = httpResponse.getEntity();
+        if (entity.getContentLength() > limits.maxBytes) {
+            throw tooLarge();
+        }
         final MessageDigest digest;
         try {
             digest = MessageDigest.getInstance("SHA-256");
@@ -263,22 +331,74 @@ public class MavenProxy extends HttpServlet {
         }
         final Path buffered = Files.createTempFile("mavenproxy-", ".artifact");
         try {
-            try (InputStream in = new DigestInputStream(content, digest); OutputStream out = Files.newOutputStream(buffered)) {
-                IOUtils.copy(in, out);
+            try (InputStream in = new DigestInputStream(entity.getContent(), digest); OutputStream out = Files.newOutputStream(buffered)) {
+                copyWithinLimits(in, out, deadlineNanos);
             }
             final String actual = Hex.encodeHexString(digest.digest());
             if (!actual.equalsIgnoreCase(sha256)) {
                 LOGGER.warn("MavenProxy: the artefact of {} has the SHA-256 {} and its version states {}",
                         ActionSecurityUtils.sanitizeForLog(url), actual, ActionSecurityUtils.sanitizeForLog(sha256));
-                response.reset();
                 trySendError(response, HttpServletResponse.SC_BAD_GATEWAY);
-                return;
+                return true;
             }
+            response.setHeader("Content-Disposition", "attachment");
+            response.setHeader("X-Content-Type-Options", "nosniff");
+            response.setContentType(entity.getContentType());
             response.setContentLengthLong(Files.size(buffered));
             Files.copy(buffered, response.getOutputStream());
+            return true;
         } finally {
             Files.deleteIfExists(buffered);
         }
+    }
+
+    /**
+     * Copies the upstream body until its end, the byte cap or the deadline. The deadline is checked
+     * after each read, so one stalled read can still last the client's response timeout (60 s in core).
+     */
+    private void copyWithinLimits(InputStream in, OutputStream out, long deadlineNanos) throws IOException {
+        final byte[] buffer = new byte[BUFFER_SIZE];
+        long copied = 0;
+        int read = in.read(buffer);
+        while (read != -1) {
+            copied += read;
+            if (copied > limits.maxBytes) {
+                throw tooLarge();
+            }
+            if (System.nanoTime() - deadlineNanos > 0) {
+                throw new TransferLimitException("the download took longer than " + limits.deadlineMillis + " ms",
+                        HttpServletResponse.SC_GATEWAY_TIMEOUT);
+            }
+            out.write(buffer, 0, read);
+            read = in.read(buffer);
+        }
+    }
+
+    private TransferLimitException tooLarge() {
+        return new TransferLimitException("the artifact is larger than " + limits.maxBytes + " bytes",
+                HttpServletResponse.SC_BAD_GATEWAY);
+    }
+
+    /** Ends a download that a transfer limit stopped: with its error status while nothing is sent yet. */
+    private static void stopDownload(HttpServletResponse response, TransferLimitException ex) {
+        LOGGER.warn("MavenProxy: download stopped: {}", ex.getMessage());
+        if (response.isCommitted()) {
+            abortCommittedResponse(ex);
+        } else {
+            response.reset();
+            trySendError(response, ex.status);
+        }
+    }
+
+    /**
+     * Fails a download whose response is already committed. Part of the body is sent, so no error
+     * page can follow, and returning normally would end a chunked response as if it were complete.
+     * The exception makes the container drop the connection, so the client sees the download
+     * fail. As the response is committed, the container sends nothing about the exception to the
+     * client.
+     */
+    private static void abortCommittedResponse(TransferLimitException ex) {
+        throw new UncheckedIOException(ex);
     }
 
     private static void trySendError(HttpServletResponse response, int code) {
@@ -411,7 +531,7 @@ public class MavenProxy extends HttpServlet {
         }
         final String name = segments[segments.length - 3];
         final String version = segments[segments.length - 2];
-        final String modulePath = SITES_PATH + siteName + MODULES_REPOSITORY + "/" + name;
+        final String modulePath = StoreVisibility.modulesRepositoryPath(siteName) + "/" + name;
         if (!session.nodeExists(modulePath)) {
             return null;
         }
@@ -419,11 +539,11 @@ public class MavenProxy extends HttpServlet {
         // Only a module that an external provider serves declares its artefacts. A module of the
         // default provider may still carry a stale `url` from before 5.0.0, which the migration
         // script drops and which must never be served.
-        if (!module.isNodeType("jnt:forgeModule") || module.getProvider().isDefault()) {
+        if (!module.isNodeType(MODULE_TYPE) || module.getProvider().isDefault()) {
             return null;
         }
         for (JCRNodeWrapper child : module.getNodes()) {
-            if (child.isNodeType("jnt:forgeModuleVersion") && child.hasProperty("versionNumber")
+            if (child.isNodeType(VERSION_TYPE) && child.hasProperty("versionNumber")
                     && version.equals(child.getProperty("versionNumber").getString()) && child.hasProperty("url")) {
                 return child;
             }
