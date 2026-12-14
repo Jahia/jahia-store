@@ -12,6 +12,28 @@
 > root category that a site administrator chose before the upgrade stays stored, but they can no longer
 > add or delete categories under it unless they hold write access there.
 
+### Added
+
+- **Module statuses are content of each store.** A store keeps its statuses, in order, in
+  *contents/module-statuses*: one *Module status* per value, with a title, a short definition and a rich-text
+  definition. An administrator edits, translates, reorders or adds a status in jContent, with no release. The
+  status field of a module offers the statuses of its store, labeled by their titles.
+- **Community (reviewed) status.** A module can take the status `community-reviewed`.
+
+### Changed
+
+- The repository no longer checks the value of `status`, and `prereleased` is no longer offered. A module
+  keeps its stored value.
+
+### What to do
+
+- Deploy with `jahia-store-template` 5.2.0, whose import seeds the statuses of a new store.
+- An existing store gets its statuses once, in jContent: create a site on the template set, export its
+  *contents/module-statuses*, import it into the *contents* folder of the store, publish it, then delete the
+  site.
+- Edit the title of a status and never rename it, because its name is the value that the modules store.
+  Keep `community`, which a new module takes.
+
 ### Security
 
 - **SEC-1037: slow downloads through the store could hold the server's request threads.** The store's

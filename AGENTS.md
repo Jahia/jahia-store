@@ -40,7 +40,7 @@ Which packages get DS descriptors generated is controlled by the bnd
 - ⚠️ **CRITICAL GOTCHA**: `_dsannotations` is an explicit allow-list that *replaces*
   bnd's default `*`, so it must enumerate **every** package that holds a `@Component`:
   `org.jahia.modules.forge.graphql.*`, `…actions.*`, `…proxy.*`, `…settings.*`, `…filters.*`,
-  **and `…security.*`** (the advisories lock and its listeners). Any package left out
+  `…statuses.*` **and `…security.*`** (the advisories lock and its listeners). Any package left out
   is silently NOT scanned and its component never registers. This has bitten the module twice: a past commit narrowed it to
   graphql-only (un-registering every `@Component(service=Action.class)`), and
   `filters.*` was missing (so `PublishedModuleFilter` never registered → draft modules
@@ -107,6 +107,11 @@ authenticated users are denied (`GqlAccessDeniedException`). This shapes the API
   outside that tree reads as "no root" with a WARN and every write under it is refused. E2E specs
   create their roots there with `tests/cypress/support/sharedCategories.ts` and delete them in
   `after()`, since `deleteSite` does not.
+- **Module statuses are content of each store.** Each `jnt:forgeModuleStatus` of
+  `<site>/contents/module-statuses` is a status: its name is the value that `status` stores, its title the
+  label. The import of `jahia-store-template` seeds them, and `choicelist[forgeStatuses]`
+  (`statuses/ForgeStatusChoiceListInitializer`) offers them. Never rename a status: edit its title.
+  jahia-store holds no copy of their texts, and an existing store imports them once, as the changelog states.
 
 ## Published-only rule (JSTORE-SEC-005)
 
@@ -145,6 +150,7 @@ src/main/java/org/jahia/modules/forge/
   visibility/  StoreVisibility — THE published-only rule (no @Component, plain static helper)
   proxy/       MavenProxy — artifact-download servlet (@Component)
   settings/    ForgeSettingsService + ForgeSiteDeletionListener (@Component)
+  statuses/    ForgeStatusChoiceListInitializer (@Component): the choices of the status field
   security/    securityUpdates.json feed (SecurityFeed, LiveChangeDetector) + AdvisoriesLock and its
                per-workspace ACL listeners (@Component): store developers locked out of the advisories folder
                + SecurityFlagInterceptor (@Component, a JCR property interceptor): only the module owner or a

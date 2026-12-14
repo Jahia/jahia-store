@@ -1,0 +1,21 @@
+# The fields of the jContent form that creates a module, with the choices of each field. The status field offers
+# what ForgeStatusChoiceListInitializer returns.
+query GetStatusFieldChoices($parentPath: String!, $language: String!) {
+    forms {
+        createForm(primaryNodeType: "jnt:forgeModule", uiLocale: $language, locale: $language, uuidOrPath: $parentPath) {
+            sections {
+                fieldSets {
+                    fields {
+                        name
+                        valueConstraints {
+                            value {
+                                string
+                            }
+                            displayValue
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

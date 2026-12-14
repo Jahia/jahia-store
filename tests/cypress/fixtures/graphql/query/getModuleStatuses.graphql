@@ -1,0 +1,20 @@
+# The module statuses of a store, at <site>/contents/module-statuses, with their texts in one language.
+query GetModuleStatuses($listPath: String!, $workspace: Workspace!, $language: String!) {
+    jcr(workspace: $workspace) {
+        nodeByPath(path: $listPath) {
+            displayName(language: $language)
+            children(typesFilter: {types: ["jnt:forgeModuleStatus"]}) {
+                nodes {
+                    name
+                    displayName(language: $language)
+                    summary: property(name: "summary", language: $language) {
+                        value
+                    }
+                    definition: property(name: "definition", language: $language) {
+                        value
+                    }
+                }
+            }
+        }
+    }
+}

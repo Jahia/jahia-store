@@ -1,0 +1,11 @@
+# The content types that the create menu of jContent offers under a node, grouped by content category.
+query GetCreatableTypes($path: String!) {
+    forms {
+        contentTypesAsTree(nodeTypes: ["jmix:editorialContent"], uiLocale: "en", uuidOrPath: $path) {
+            name
+            children {
+                name
+            }
+        }
+    }
+}

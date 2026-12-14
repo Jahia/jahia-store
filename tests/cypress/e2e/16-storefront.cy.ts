@@ -162,7 +162,26 @@ describe('Storefront read views (JS module)', () => {
         // The left-rail Status facet is sorted alphabetically to ease scanning.
         cy.get('[data-forge-filter] input[name="status"]', {timeout: 20000})
             .then($els => $els.toArray().map(el => el.value))
-            .should('deep.equal', ['community', 'labs', 'legacy', 'supported']);
+            .should('deep.equal', ['community', 'community-reviewed', 'labs', 'legacy', 'supported']);
+        // A facet shows the label of its status, not the stored key.
+        cy.get('[data-forge-filter] input[name="status"][value="community-reviewed"]')
+            .parent()
+            .should('contain.text', 'Community (reviewed)');
+    });
+
+    it('links the Status filter to the page that defines each status', () => {
+        cy.visit(homeRender);
+        // The seed of the template set holds a page on the "statuses" template, and the filter links to it.
+        cy.get('[data-forge-filter] [data-status-guide-link]', {timeout: 20000})
+            .should('contain.text', 'What the statuses mean')
+            .and('have.attr', 'href')
+            .and('include', '/home/module-statuses.html');
+        cy.get('[data-forge-filter] [data-status-guide-link]').click();
+        cy.get('[data-status-guide]', {timeout: 20000}).within(() => {
+            cy.get('#status-community-reviewed')
+                .should('contain.text', 'Community (reviewed)')
+                .and('contain.text', 'passes the Jahia security scan');
+        });
     });
 
     it('shows a loading indicator while applying a filter', () => {
@@ -332,10 +351,48 @@ describe('Storefront read views (JS module)', () => {
         // Module metadata lives in the always-visible Information rail (no longer behind a tab).
         cy.get('[data-detail-info]').within(() => {
             cy.contains('dt', 'Module ID').next('dd').should('contain.text', 'analytics');
-            cy.contains('dt', /status/i).next('dd').should('contain.text', 'supported');
+            cy.contains('dt', /status/i).next('dd').should('contain.text', 'Supported');
             // "Released" is the newest PUBLISHED version's upload date — NOT the module node's
             // jcr:lastModified, which the seeding writes above moved to "now".
             cy.contains('dt', /released/i).next('dd').should('have.text', releasedDay);
+        });
+    });
+
+    it('defines the status on its badge, and links the badge to the status page', () => {
+        cy.visit(detailRender);
+        cy.get('[data-detail] > header [data-status]', {timeout: 20000})
+            .should('contain.text', 'Supported')
+            .and('have.attr', 'data-tooltip', 'Officially supported by Jahia. The support team helps you with any issue.')
+            .and('have.attr', 'href')
+            .and('include', '/home/module-statuses.html#status-supported');
+    });
+
+    describe('when an administrator edits a status of the store', () => {
+        const supported = `/sites/${siteKey}/contents/module-statuses/supported`;
+        const setTexts = (title: string, definition: string) => {
+            setNodeProperty(supported, 'jcr:title', title, 'en');
+            setNodeProperty(supported, 'definition', definition, 'en');
+            publishAndWaitJobEnding(supported, ['en']);
+        };
+
+        after(() => {
+            setTexts('Supported', '<p>Built by the Jahia engineering team and officially supported by Jahia. If you have an issue with the module, the Jahia support team helps you.</p>');
+        });
+
+        it('shows the edited title and definition to a visitor of the live store, with no release', () => {
+            const live = `/cms/render/live/en/sites/${siteKey}/home`;
+            // A guest fills the fragment cache of both pages first, so the checks below also prove that the publication flushes it.
+            publishAndWaitJobEnding(`/sites/${siteKey}`, ['en']);
+            cy.logout();
+            cy.visit(`${live}/module-statuses.html`);
+            cy.get('#status-supported', {timeout: 20000}).should('not.contain.text', 'Edited definition');
+            cy.visit(`${live}.html`);
+            cy.get('[data-forge-card] [data-status="supported"]', {timeout: 20000}).should('have.text', 'Supported');
+            setTexts('Supported (edited)', '<p>Edited definition.</p><ul><li>A first point</li><li>A second point</li></ul>');
+            cy.visit(`${live}.html`);
+            cy.get('[data-forge-card] [data-status="supported"]', {timeout: 20000}).should('have.text', 'Supported (edited)');
+            cy.visit(`${live}/module-statuses.html`);
+            cy.get('#status-supported li', {timeout: 20000}).should('have.length', 2);
         });
     });
 
