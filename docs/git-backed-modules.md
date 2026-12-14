@@ -14,8 +14,9 @@ holds the store data of one real module, written to this contract.
 
 ## The repository contract
 
-The store reads one branch of the repository, the store branch: the branch that the module
-configuration names, or the default branch of the repository when it names none. Everything the
+The store reads one branch of the repository, the store branch: the branch that the
+registration of the module names, else the branch that the module configuration names, else the
+default branch of the repository. Everything the
 store knows of the module is on that branch. Tags, other branches and the history play no part.
 
 The data and the prose are apart. One JSON file, `store.json`, holds every value the store
@@ -232,11 +233,11 @@ name is `<module name>-mount`, so the module is served at
 | Property | Meaning |
 |---|---|
 | `j:gitUrl` | The HTTP URL of the repository. |
+| `j:branch` | The branch that holds `store.json`, when the registration names one. |
 | `j:registeredBy` | The user the module is registered for. The module and its versions read that user as `jcr:createdBy`, which is how the storefront lists a developer's own modules. |
 
-The definition also declares `j:tagPattern` and `j:branch`, which nothing reads or writes: an
-earlier contract read versions from tags and a branch per registration, and Jahia refuses to drop
-a property from a definition it has deployed.
+The definition also declares `j:tagPattern`, which nothing reads or writes: an earlier contract
+read versions from tags, and Jahia refuses to drop a property from a definition it has deployed.
 
 Two entry points create the node, and both read the repository first and refuse one that fails
 the contract, with the reason:
@@ -244,12 +245,14 @@ the contract, with the reason:
 The "My modules" page marks a git-backed module with a "Git" badge, so a developer tells it
 from the modules they uploaded.
 
-- A store developer, from the "My modules" page of the storefront, posts the URL to the action
+- A store developer, from the "My modules" page of the storefront, posts the URL, and the branch
+  when the form names one, to the action
   `<modules-repository>.registerGitModule.do` over XMLHttpRequest. The action requires the
   `jahiaForgeUploadModule` permission on the repository, creates the node in a system session,
   because `/mounts` is not the developer's to write, and records the developer in
   `j:registeredBy`. A failure answers `{error}` with HTTP 200, as the upload action does.
-- An administrator calls the GraphQL mutation `forge { registerGitModule }`, which requires
+- An administrator calls the GraphQL mutation `forge { registerGitModule }`, with the URL as
+  `gitUrl` and the branch as the optional `branch`. The mutation requires
   the `siteAdminForgeSettings` permission on the site. `forge { unregisterGitModule }` is an
   administration mutation too, and the query `forge { gitModules }` lists the registrations of
   a site. `forge { refreshGitModule }` is open to the developer who registered the module as
@@ -257,21 +260,31 @@ from the modules they uploaded.
 
 ### Removal
 
-A registration is removed the way it was made: the developer who registered the module, or a
-store administrator, presses "Remove from the store" on the page of the module, which calls the
-action `<module>.unregisterGitModule.do` over XMLHttpRequest, and an administrator calls the
-GraphQL mutation `forge { unregisterGitModule }`. The mount point node goes, and the repository
-is untouched. A local module is deleted as a node from the same page, by its owner.
+Three people remove a git-backed module: the developer who registered it, the administrator of
+the store (`siteAdminForgeSettings`) and a store administrator (`jahiaForgeModerateModule`). Each
+presses "Remove from the store" on the page of the module, which calls the action
+`<module>.unregisterGitModule.do` over XMLHttpRequest. An administrator also calls the GraphQL
+mutation `forge { unregisterGitModule }`.
+
+The removal takes everything the store keeps for the module: the mount point node, the copy of
+the repository in the JCR, and the validations of the module. The repository itself is
+untouched, so the module registers again later as a new one. A repository that the store refuses
+at registration leaves nothing.
+
+A local module is deleted as a node from the same page, by its owner, the administrator of the
+store or a store administrator.
 
 ## Refresh
 
-The store reads the repository once, when the module is first requested after the mount, and
-serves that reading until a refresh. Nothing refreshes it on its own: no interval, no webhook.
+The store keeps its own copy of the store data of the repository, and a page of the store reads
+that copy only. A registration and a refresh are the only calls to the repository: no page, no
+restart of the store, no interval and no webhook makes one. A page calls no artefact either.
 
 A refresh reads the store branch again and replaces the reading as a whole, or keeps the previous
 reading and reports the cause when the repository cannot be read or fails the contract. A
 registration and a refresh validate every version the store never validated, as `validation.md`
-states, and a version reaches the public once approved. Two entry points trigger a refresh:
+states, and again every version that changed since its validation. A version reaches the public
+once approved. Two entry points trigger a refresh:
 
 - The developer who registered the module, or a store administrator, presses "Refresh" on the
   page of the module in the storefront. The button calls the action
@@ -317,8 +330,12 @@ A version reaches the public only with a `sha256`, through the integrity check o
 
 - A version that states no `sha256` is rejected.
 - A version whose artefact has another SHA-256 than the stated one is rejected.
-- A validation holds for the `sha256` it saw. A version that states another one later leaves the
-  public at once, and the next refresh of the module validates it again.
+- A validation holds for the version as it was validated. The store keeps a fingerprint of what
+  the repository states for a version: its entry of `store.json`, `sha256` included, its notes and
+  the files beside them. A refresh that brings another fingerprint takes the version out of the
+  public until it is approved again. With the same `sha256`, the checks of the archive that
+  passed are kept, and only a store administrator approves the version again. With another
+  `sha256`, every check runs again. Disabling a version does not change its fingerprint.
 
 The proxy also serves a version that is not validated, to whoever may read the repository of the
 site: without a check when the version states no `sha256`. Such a version is not listed to the
@@ -327,10 +344,20 @@ public.
 ## The configuration and the cache
 
 The configuration of the module, `org.jahia.modules.forge.git.cfg`, names the store branch
-(`branch`, empty for the default branch of each repository) and the directory of the clones
+of the registrations that name none (`branch`, empty for the default branch of each
+repository) and the directory a fetch works in
 (`cacheDir`, under the Jahia data directory by default).
 
-The data source keeps a bare clone of the repository under that directory, in
-`<hash of the URL>`. A reading of the module fetches the tip of the store branch, shallow, and
-reads the files it needs from the clone. The reading stays in memory until a refresh; the clone
-only serves the next fetch.
+The store keeps its copy of a module in the JCR, as one node of the site in the default
+workspace: `<site>/contents/git-store-data/<module>`, of the type `jnt:forgeGitCopy`. The node
+holds one archive of the files that the module uses, with the URL of the repository, the branch
+and a revision. The JCR is the same on every node of a cluster, so the copy is too.
+
+A registration or a refresh fetches the tip of the store branch, shallow, into a folder of its
+own under `cacheDir`, reads the module, writes the copy to the JCR once the module passes the
+contract, and removes the folder. Nothing of a repository stays on the disk of the store. A
+refresh that fails keeps the previous copy.
+
+Each node reads the module from the copy on the first request after a start, and keeps the
+reading in memory. Every five seconds at most, a request compares the revision of the copy with
+the one of the reading, and reads the copy again when another node refreshed the module.

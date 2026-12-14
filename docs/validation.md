@@ -24,6 +24,10 @@ never names the tool behind the check.
 | `quality` | 10 | Code quality | A quality analysis of the archive. Not wired yet: every version passes, and the comment says so. |
 | `code-review` | 20 | Code review | A review of the archive by an assistant, from a prompt. |
 | `security` | 30 | Security | A security scan of the archive by an assistant, from a prompt. |
+| `version` | 40 | Version | The approval of what the version states beside its archive, such as its notes. It waits for a store administrator on a git-backed version, and passes on a version the store holds itself. |
+
+The first four checks look at the archive only, so their result holds as long as the SHA-256 of
+the archive does. The `version` check looks at the rest of the version.
 
 A check answers one of:
 
@@ -56,6 +60,7 @@ is the store's own: no publication is involved.
 | `moduleName`, `versionNumber` | The version. |
 | `artifactUrl` | Where the archive is: the declared URL of a git-backed version, the attached file of an uploaded one, or the Maven proxy of the site. |
 | `sha256` | The SHA-256 the version stated for its archive when it was validated, empty for an archive the store holds. |
+| `fingerprint` | The fingerprint of a git-backed version when it was validated, empty for an uploaded version. |
 | `requestedBy`, `requestedAt` | Who asked for the validation, and when. |
 | `reason` | The reason an administrator gave when invalidating the version. |
 
@@ -79,9 +84,11 @@ A version reaches the public once approved, and the gate holds on every path:
   version type refuses the save otherwise, whoever writes it and through whatever API. The
   storefront hides the publish control of a version that is not approved and says why.
 - A version of a git-backed module is served as published only when its file does not disable
-  it and the validation approves it with the `sha256` the version states now. A refresh of the
-  module validates the versions that were never validated, and again the ones that state another
-  `sha256` than their record.
+  it and the validation approves it with the fingerprint the version has now. A refresh of the
+  module validates the versions that were never validated, and again the ones whose fingerprint
+  differs from their record. A change that keeps the `sha256` keeps the checks of the archive that
+  passed and starts the `version` check again, so the version waits for a store administrator.
+  A new `sha256` starts every check again.
 - An invalidation unpublishes a local version in both workspaces, and stops a git-backed one
   from being served as published.
 
@@ -94,7 +101,7 @@ its checks say, and keeps the records and the dashboard.
 The validation of a version is requested:
 
 - by the store itself, when a version is uploaded, when a git-backed module is registered, and
-  when it is refreshed with a version the store never validated or one whose `sha256` changed;
+  when it is refreshed with a version the store never validated or one that changed;
 - by the owner of the module, who starts the validation on the version, or by a store
   administrator; the control calls the GraphQL mutation `forge { requestValidation }`;
 - by a process outside the store, which calls the same mutation with the credentials of the

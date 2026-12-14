@@ -63,26 +63,41 @@ function writeTree(blobs, objects) {
  *        a file of the tests folder to copy
  * @param {string} message the commit message
  * @param {string} testsDir the tests folder, which `{file}` values are relative to
+ * @param {Record<string, Record<string, string | {file: string}>>} branches the files of each
+ *        other branch, by its name
  * @returns {Record<string, string>} the files of the bare repository, base64, by path
  */
-function buildBareRepository(files, message, testsDir) {
-    const blobs = new Map();
-    for (const [filePath, value] of Object.entries(files)) {
-        blobs.set(filePath, typeof value === 'string' ? Buffer.from(value, 'utf8') : fs.readFileSync(path.join(testsDir, value.file)));
+function buildBareRepository(files, message, testsDir, branches = {}) {
+    const objects = new Map();
+    const commitOf = branchFiles => {
+        const blobs = new Map();
+        for (const [filePath, value] of Object.entries(branchFiles)) {
+            blobs.set(filePath, typeof value === 'string' ? Buffer.from(value, 'utf8') : fs.readFileSync(path.join(testsDir, value.file)));
+        }
+
+        const treeSha = writeTree(blobs, objects);
+        const commit = gitObject('commit', Buffer.from(`tree ${treeSha}\nauthor ${AUTHOR}\ncommitter ${AUTHOR}\n\n${message}\n`));
+        objects.set(`${commit.sha.slice(0, 2)}/${commit.sha.slice(2)}`, commit.loose);
+        return commit.sha;
+    };
+
+    // The branch `main`, which HEAD names, then the other branches, each one commit of its own.
+    const tips = {main: commitOf(files)};
+    for (const [branch, branchFiles] of Object.entries(branches)) {
+        tips[branch] = commitOf(branchFiles);
     }
 
-    const objects = new Map();
-    const treeSha = writeTree(blobs, objects);
-    const commit = gitObject('commit', Buffer.from(`tree ${treeSha}\nauthor ${AUTHOR}\ncommitter ${AUTHOR}\n\n${message}\n`));
-    objects.set(`${commit.sha.slice(0, 2)}/${commit.sha.slice(2)}`, commit.loose);
-
+    const names = Object.keys(tips).sort();
     const repository = {
         HEAD: Buffer.from('ref: refs/heads/main\n'),
-        'info/refs': Buffer.from(`${commit.sha}\trefs/heads/main\n`),
-        'refs/heads/main': Buffer.from(`${commit.sha}\n`),
+        'info/refs': Buffer.from(names.map(name => `${tips[name]}\trefs/heads/${name}\n`).join('')),
         // No pack: every object is loose. A line that does not name a pack is ignored.
         'objects/info/packs': Buffer.from('\n')
     };
+    for (const name of names) {
+        repository[`refs/heads/${name}`] = Buffer.from(`${tips[name]}\n`);
+    }
+
     for (const [objectPath, loose] of objects) {
         repository[`objects/${objectPath}`] = loose;
     }
@@ -95,8 +110,8 @@ function buildBareRepository(files, message, testsDir) {
  * browser side reads them as fixtures to upload. Returns the relative paths of the files.
  */
 function buildGitRepositoryTask(testsDir) {
-    return ({name, files, message}) => {
-        const repository = buildBareRepository(files, message || 'store data', testsDir);
+    return ({name, files, message, branches}) => {
+        const repository = buildBareRepository(files, message || 'store data', testsDir, branches || {});
         const root = path.join(testsDir, 'cypress', 'fixtures', 'git', name);
         fs.rmSync(root, {recursive: true, force: true});
         for (const [filePath, base64] of Object.entries(repository)) {

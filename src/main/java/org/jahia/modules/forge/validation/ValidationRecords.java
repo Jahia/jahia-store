@@ -54,6 +54,7 @@ public final class ValidationRecords {
     static final String P_VERSION = "versionNumber";
     static final String P_ARTIFACT_URL = "artifactUrl";
     static final String P_SHA256 = "sha256";
+    static final String P_FINGERPRINT = "fingerprint";
     static final String P_REQUESTED_BY = "requestedBy";
     static final String P_REQUESTED_AT = "requestedAt";
     static final String P_REASON = "reason";
@@ -105,6 +106,7 @@ public final class ValidationRecords {
         String siteKey = StringUtils.substringBetween(node.getPath(), JahiaSitesService.SITES_JCR_PATH + "/", "/");
         return new ValidationRecord(siteKey, string(node, P_MODULE), string(node, P_VERSION),
                 ValidationStatus.of(string(node, P_STATUS)), string(node, P_ARTIFACT_URL), string(node, P_SHA256),
+                string(node, P_FINGERPRINT),
                 string(node, P_REQUESTED_BY),
                 date(node, P_REQUESTED_AT), string(node, P_REASON), checks);
     }
@@ -150,6 +152,7 @@ public final class ValidationRecords {
         record.setProperty(P_VERSION, artifact.getVersion());
         record.setProperty(P_ARTIFACT_URL, StringUtils.defaultString(artifact.getArtifactUrl()));
         record.setProperty(P_SHA256, StringUtils.defaultString(artifact.getSha256()));
+        record.setProperty(P_FINGERPRINT, StringUtils.defaultString(artifact.getFingerprint()));
         record.setProperty(P_REQUESTED_BY, StringUtils.defaultString(requestedBy));
         record.setProperty(P_REQUESTED_AT, Calendar.getInstance());
         record.setProperty(P_STATUS, ValidationStatus.PENDING.key());
@@ -177,6 +180,10 @@ public final class ValidationRecords {
         check.setProperty(P_PROMPT, StringUtils.defaultString(result.getPrompt()));
         check.setProperty(P_UPDATED_BY, StringUtils.defaultString(by));
         check.setProperty(P_UPDATED_AT, Calendar.getInstance());
+        // An answer to a check comes after the reason a version was declined with, and replaces it.
+        if (record.hasProperty(P_REASON)) {
+            record.getProperty(P_REASON).remove();
+        }
         writeOverall(record);
     }
 

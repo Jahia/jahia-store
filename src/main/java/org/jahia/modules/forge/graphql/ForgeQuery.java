@@ -56,6 +56,14 @@ public class ForgeQuery {
     }
 
     @GraphQLField
+    @GraphQLName("companies")
+    @GraphQLDescription("The companies of a store. For an administrator of the store settings.")
+    public List<GqlCompany> companies(
+            @GraphQLName("siteKey") @GraphQLNonNull final String siteKey) {
+        return CompanyExtension.list(siteKey);
+    }
+
+    @GraphQLField
     @GraphQLName("gitModules")
     @GraphQLDescription("The git-backed modules registered on a site")
     public List<GqlGitModule> gitModules(

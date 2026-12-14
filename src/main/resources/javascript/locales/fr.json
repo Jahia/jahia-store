@@ -110,5 +110,43 @@
       "granted": "Rôle attribué.",
       "revoked": "Rôle révoqué."
     }
+  },
+  "companies": {
+    "menu_entry": "Sociétés",
+    "title": "Sociétés",
+    "intro": "Une société définit qui peut apporter des modules au store, et depuis où. Dès que le store a une société, un utilisateur qui ne gère pas le store n'apporte que les group ids et les dépôts git des sociétés auxquelles il appartient.",
+    "add": "Ajouter une société",
+    "edit": "Modifier {{name}}",
+    "update": "Modifier",
+    "addValue": "Ajouter",
+    "remove": "Retirer",
+    "saved": "La société {{name}} est enregistrée.",
+    "deleted": "La société {{name}} est supprimée.",
+    "name": {
+      "label": "Nom"
+    },
+    "groupIds": {
+      "label": "Group ids",
+      "helper": "Les group ids Maven dont un membre peut téléverser des modules. Un group id autorise aussi ceux qu'il contient. Un module téléversé avec un autre group id est invalidé."
+    },
+    "groups": {
+      "label": "Groupes",
+      "helper": "Les groupes Jahia dont les membres appartiennent à la société. Chaque groupe reçoit l'accès au nœud de la société.",
+      "placeholder": "Rechercher un groupe Jahia",
+      "search": "Rechercher",
+      "none": "Aucun groupe trouvé."
+    },
+    "gitUrlPrefixes": {
+      "label": "Préfixes d'URL git",
+      "helper": "D'où un membre peut lire des dépôts git, par exemple https://github.com/Jahia."
+    },
+    "delete": {
+      "label": "Supprimer",
+      "confirm": "Supprimer la société {{name}} ?"
+    },
+    "empty": {
+      "title": "Aucune société",
+      "message": "Sans société, le store ne fixe aucune règle sur les group ids ni sur les dépôts git."
+    }
   }
 }

@@ -123,11 +123,13 @@ public final class ValidationExtension {
         String sourceUrl = module.hasProperty("codeRepository") ? StringUtils.trimToNull(module.getProperty("codeRepository").getString()) : null;
         String artifactUrl = null;
         String sha256 = null;
+        String fingerprint = null;
         for (JCRNodeWrapper child : module.getNodes()) {
             if (child.isNodeType("jnt:forgeModuleVersion") && version.equals(child.hasProperty("versionNumber")
                     ? child.getProperty("versionNumber").getString() : child.getName())) {
                 artifactUrl = artifactUrlOf(child);
                 sha256 = child.hasProperty("sha256") ? child.getProperty("sha256").getString() : null;
+                fingerprint = child.hasProperty("fingerprint") ? child.getProperty("fingerprint").getString() : null;
                 break;
             }
         }
@@ -138,7 +140,7 @@ public final class ValidationExtension {
             artifactUrl = "/modules/mavenproxy/" + siteKey + "/" + groupId.replace('.', '/') + "/" + module.getName()
                     + "/" + version + "/" + module.getName() + "-" + version + ".jar";
         }
-        return new ModuleArtifact(siteKey, module.getName(), version, groupId, artifactUrl, sourceUrl, sha256);
+        return new ModuleArtifact(siteKey, module.getName(), version, groupId, artifactUrl, sourceUrl, sha256, fingerprint);
     }
 
     /** The declared URL of a git-backed version, the attached file of an uploaded one, or empty for the proxy. */

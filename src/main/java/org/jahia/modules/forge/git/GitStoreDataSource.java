@@ -23,6 +23,7 @@
  */
 package org.jahia.modules.forge.git;
 
+import java.io.File;
 import java.io.IOException;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -61,8 +62,9 @@ import org.slf4j.LoggerFactory;
  * A read-only external data source that serves one git-backed module as the node tree that
  * docs/git-backed-modules.md maps: the module at the root, one version per listed version with
  * its files, the icon folder, the screenshots list, the files of the description, the tabs and
- * the video. The repository is read once, on the first request, and that reading is served until
- * {@link #refresh()} replaces it.
+ * the video. The first request reads the copy that the store keeps of the repository in the JCR,
+ * with no call to the remote. That reading is served until {@link #refresh()} fetches the repository
+ * and replaces the copy, on this node or on another node of the cluster.
  */
 public class GitStoreDataSource implements ExternalDataSource, ExternalDataSource.Initializable,
         ExternalDataSource.LazyProperty, ExternalDataSource.Searchable, ExternalDataSource.CanLoadChildrenInBatch,
@@ -93,51 +95,65 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
     /** How long a failed first reading holds before a request tries the remote again. */
     private static final long RETRY_MILLIS = 60_000;
 
-    private final GitRepositoryReader reader;
+    private final String url;
+    private final File workDir;
+    private final StoreCopyStorage storage;
     private final String branch;
     private final Set<String> languages;
     private final String mountPoint;
     private final String filesBaseUrl;
     private final BiPredicate<String, String> isNodeType;
     /** True when a version may be served as published: the validation allows its number with the SHA-256 it states. */
-    private volatile BiPredicate<String, String> publicationGate = (version, sha256) -> true;
+    private volatile BiPredicate<String, String> publicationGate = (version, fingerprint) -> true;
 
     /** The identifier of the category of the store that carries a name, or null when the store has none. */
     private volatile Function<String, String> categoryResolver = name -> null;
 
     private volatile String registeredBy;
 
-    /** A reading of the repository, with the categories of the store its module names. */
+    /** A reading of the module, with the categories of the store it names and the revision of the copy it was read from. */
     private static final class Reading {
         private final GitModule module;
         private final String[] categoryIds;
+        private final String revision;
 
-        private Reading(GitModule module, String[] categoryIds) {
+        private Reading(GitModule module, String[] categoryIds, String revision) {
             this.module = module;
             this.categoryIds = categoryIds;
+            this.revision = revision;
         }
     }
+
+    /** How often a reading checks that the copy of the store is still the one it was read from. */
+    private static final long REVISION_CHECK_MILLIS = 5_000;
+    private volatile long lastRevisionCheck;
 
     private final AtomicReference<Reading> snapshot = new AtomicReference<>();
     private final Object loadLock = new Object();
     private volatile long lastFailure;
 
     /**
-     * @param reader       the repository
+     * @param url          the URL of the repository
+     * @param workDir      the directory a fetch of the repository works in
+     * @param storage      where the store keeps its copy of the module
      * @param branch       the store branch, or null for the default branch of the repository
      * @param languages    the languages of the site, which the i18n properties are served in
      * @param mountPoint   the JCR path the provider is mounted at, which a query names
      * @param filesBaseUrl the URL under which the files of the module are served, without a
      *                     trailing slash, which the relative links of the release notes resolve against
      */
-    public GitStoreDataSource(GitRepositoryReader reader, String branch, Set<String> languages, String mountPoint,
-                              String filesBaseUrl) {
-        this(reader, branch, languages, mountPoint, filesBaseUrl, GitStoreDataSource::registryIsNodeType);
+    @SuppressWarnings("java:S107")
+    public GitStoreDataSource(String url, File workDir, StoreCopyStorage storage, String branch, Set<String> languages,
+                              String mountPoint, String filesBaseUrl) {
+        this(url, workDir, storage, branch, languages, mountPoint, filesBaseUrl, GitStoreDataSource::registryIsNodeType);
     }
 
-    GitStoreDataSource(GitRepositoryReader reader, String branch, Set<String> languages, String mountPoint,
-                       String filesBaseUrl, BiPredicate<String, String> isNodeType) {
-        this.reader = reader;
+    @SuppressWarnings("java:S107")
+    GitStoreDataSource(String url, File workDir, StoreCopyStorage storage, String branch, Set<String> languages,
+                       String mountPoint, String filesBaseUrl, BiPredicate<String, String> isNodeType) {
+        this.url = url;
+        this.workDir = workDir;
+        this.storage = storage;
         this.branch = branch;
         this.languages = languages == null || languages.isEmpty() ? Collections.singleton("en") : new LinkedHashSet<>(languages);
         this.mountPoint = StringUtils.removeEnd(mountPoint, "/");
@@ -167,7 +183,7 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
      * passes by default.
      */
     public void setPublicationGate(BiPredicate<String, String> publicationGate) {
-        this.publicationGate = publicationGate == null ? (version, sha256) -> true : publicationGate;
+        this.publicationGate = publicationGate == null ? (version, fingerprint) -> true : publicationGate;
     }
 
     /**
@@ -188,10 +204,29 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
      * @throws StoreManifestException when the repository fails the contract
      */
     public GitModule refresh() throws IOException {
+        return read(true);
+    }
+
+    /** Read the module, from the remote or from the copy that the store keeps of it. */
+    private GitModule read(boolean fromRemote) throws IOException {
         synchronized (loadLock) {
             try {
-                GitModule loaded = GitModuleLoader.load(reader, branch, filesBaseUrl);
-                snapshot.set(new Reading(loaded, categoryIds(loaded)));
+                GitModule loaded;
+                StoreCopy copy;
+                if (fromRemote) {
+                    GitModuleLoader.Fetched fetched = GitModuleLoader.fetch(workDir, url, branch, filesBaseUrl);
+                    loaded = fetched.getModule();
+                    copy = fetched.getCopy();
+                    storage.write(copy);
+                } else {
+                    copy = storage.read();
+                    if (copy == null) {
+                        throw new IOException("The store keeps no copy of " + url + " yet: refresh the module");
+                    }
+                    loaded = GitModuleLoader.read(copy, filesBaseUrl);
+                }
+                snapshot.set(new Reading(loaded, categoryIds(loaded), copy.revision()));
+                lastRevisionCheck = System.currentTimeMillis();
                 lastFailure = 0;
                 return loaded;
             } catch (IOException | StoreManifestException e) {
@@ -207,7 +242,7 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
         for (String name : module.getManifest().getCategories()) {
             String id = categoryResolver.apply(name);
             if (id == null) {
-                LOGGER.warn("The repository {} names the category {}, which the store does not have", reader.getUrl(), name);
+                LOGGER.warn("The repository {} names the category {}, which the store does not have", url, name);
             } else {
                 ids.add(id);
             }
@@ -222,23 +257,47 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
 
     private Reading reading() throws RepositoryException {
         Reading current = snapshot.get();
-        if (current != null) {
+        if (current != null && !replaced(current)) {
             return current;
         }
         synchronized (loadLock) {
             current = snapshot.get();
-            if (current != null) {
+            if (current != null && !replaced(current)) {
                 return current;
             }
-            if (System.currentTimeMillis() - lastFailure < RETRY_MILLIS) {
-                throw new RepositoryException("The module of " + reader.getUrl() + " could not be read; retrying later");
+            if (current == null && System.currentTimeMillis() - lastFailure < RETRY_MILLIS) {
+                throw new RepositoryException("The module of " + url + " could not be read; retrying later");
             }
             try {
-                refresh();
+                read(false);
                 return snapshot.get();
             } catch (IOException | StoreManifestException e) {
-                throw new RepositoryException("Cannot read the module of " + reader.getUrl() + ": " + e.getMessage(), e);
+                if (current != null) {
+                    // The copy changed and does not read: the reading the node has stays.
+                    LOGGER.warn("The new copy of {} cannot be read, the previous reading stays: {}", url, e.getMessage());
+                    return current;
+                }
+                throw new RepositoryException("Cannot read the module of " + url + ": " + e.getMessage(), e);
             }
+        }
+    }
+
+    /**
+     * True when the store keeps another copy than the one the reading was made from: another node
+     * of the cluster refreshed the module. Checked once per interval, with one read of the JCR.
+     */
+    private boolean replaced(Reading reading) {
+        long now = System.currentTimeMillis();
+        if (now - lastRevisionCheck < REVISION_CHECK_MILLIS) {
+            return false;
+        }
+        lastRevisionCheck = now;
+        try {
+            String stored = storage.revision();
+            return stored != null && !stored.equals(reading.revision);
+        } catch (IOException e) {
+            LOGGER.debug("Cannot read the revision of the copy of {}: {}", url, e.getMessage());
+            return false;
         }
     }
 
@@ -423,7 +482,7 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
         }
         Instant lastModified = module.getReadAt();
         for (GitModule.Version version : module.getVersions()) {
-            if (!version.isDisabled() && publicationGate.test(version.getNumber(), version.getSha256())) {
+            if (!version.isDisabled() && publicationGate.test(version.getNumber(), version.getFingerprint())) {
                 lastModified = version.getDate();
                 break;
             }
@@ -470,8 +529,9 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
         // A disabled version, or one the validation has not approved, is served unpublished: the
         // storefront shows it to the editors of the module only, and the catalogue JSON leaves it
         // out, as it does with a local draft.
-        properties.put("published", version.isDisabled() || !publicationGate.test(version.getNumber(), version.getSha256()) ? FALSE : TRUE);
+        properties.put("published", version.isDisabled() || !publicationGate.test(version.getNumber(), version.getFingerprint()) ? FALSE : TRUE);
         putIfPresent(properties, "sha256", version.getSha256());
+        putIfPresent(properties, "fingerprint", version.getFingerprint());
         putIfPresent(properties, "changeLog", version.getNotesHtml());
         putIfPresent(properties, "tag", version.getTag());
         putIfPresent(properties, "tagUrl", version.getTagUrl());
@@ -693,7 +753,7 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
 
     @Override
     public void stop() {
-        reader.close();
+        // Nothing to release: the copy is in the JCR, and a fetch removes its own clone.
     }
 
     @Override

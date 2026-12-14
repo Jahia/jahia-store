@@ -135,6 +135,14 @@
  - changelogUrl (string) indexed=no
  // The SHA-256 a git-backed version states for its artefact, which the Maven proxy checks.
  - sha256 (string) indexed=no
+ // A digest of what a git-backed version states: a validation holds for this value only.
+ - fingerprint (string) hidden indexed=no
+ - securityFix (boolean)
+ - securitySeverity (string, choicelist[resourceBundle]) indexed=no < 'low', 'medium', 'high', 'critical'
+ - securityReferences (string) multiple indexed=no < '^(JSA-[0-9]{4}-[0-9]{4}([.][0-9]+)?|CVE-[0-9]{4}-[0-9]{4,}|GHSA(-[23456789cfghjmpqrvwx]{4}){3})$'
+ - securityNote (string, textarea) indexed=no
+ - securityFlaggedBy (string) hidden indexed=no
+ - securityFlaggedDate (date) hidden indexed=no
  + * (jnt:file)
 
 [jnt:forgePackageVersion] > jnt:content, jmix:editorialContent, jmix:forge
@@ -165,6 +173,7 @@
  - status (string) indexed=no
  - artifactUrl (string) indexed=no
  - sha256 (string) indexed=no
+ - fingerprint (string) indexed=no
  - requestedBy (string) indexed=no
  - requestedAt (date) indexed=no
  - reason (string) indexed=no
@@ -216,7 +225,65 @@
 [jnt:gitStoreMountPoint] > jnt:mountPoint
  - j:gitUrl (string) mandatory nofulltext
  - j:registeredBy (string) nofulltext
- // Unused: the store branch is a module setting and versions are listed by store.json. Jahia
- // refuses to drop a property from a deployed definition, so the two stay, never read nor written.
+ // Unused: versions are listed by store.json. Jahia refuses to drop a property from a deployed
+ // definition, so it stays, never read nor written.
  - j:tagPattern (string) nofulltext hidden
+ // The branch that holds store.json, when the registration names one.
  - j:branch (string) nofulltext hidden
+// The copy that the store keeps of the store data of a git-backed module (docs/git-backed-modules.md):
+// one archive, under <site>/contents/git-store-data, which every node of a cluster reads.
+[jnt:forgeGitCopyFolder] > jnt:content, jmix:droppableContent, jmix:list
+ + * (jnt:forgeGitCopy) = jnt:forgeGitCopy
+
+[jnt:forgeGitCopy] > jnt:content
+ - data (binary)
+ - revision (string) indexed=no
+ - gitUrl (string) indexed=no
+ - branch (string) indexed=no
+ + * (jnt:forgeGitArtefact) = jnt:forgeGitArtefact
+
+// The archive of one version of a git-backed module, which the store downloads when it validates
+// the version and serves from then on.
+[jnt:forgeGitArtefact] > jnt:content
+ - data (binary)
+ - sha256 (string) indexed=no
+ - url (string) indexed=no
+// A security advisory written by the store's security team (Jahia Security Advisory, CVE or GHSA).
+// The securityUpdates feed reads advisories from the LIVE workspace: Jahia's publication alone lists one,
+// and unpublishing it withdraws it; an edit applies once the advisory is published again. To keep a draft
+// out, mark it "Work in progress": publication skips it, even when the whole folder or site is published.
+// Store developers cannot create or change advisories (AdvisoriesLock); store and site administrators can.
+// `published` is retired: the feed no longer reads it. It stays defined, hidden, because Jahia refuses to
+// deploy a module version whose definition drops a property ("Major change in definition").
+// fixedIn: one entry per fixed component and line, "[groupId:]component@version", for example
+// "graphql-dxm-provider@3.10.0", "org.jahia.modules:graphql-dxm-provider@2.24.0" or "jahia-core@8.2.3.7".
+// The version follows the security-updates client rule: a number, then optionally one of . - _ + and a
+// letter or digit, then letters, digits and those separators; at most 64 characters; at most 9 digits per
+// leading number; no "..". The constraint applies at write time; existing values are not revalidated.
+// introducedIn (optional): the first version of a component that has the flaw, same format, at most one
+// value per component, naming a component of fixedIn (with no groupId or the same one). Versions below
+// it are not affected. The constraint checks the format only; the feed ignores (and logs) a value that
+// breaks the other rules, so that component is served without introducedVersion.
+[jnt:forgeSecurityAdvisory] > jnt:content, mix:title, jmix:forge
+ - advisoryId (string) mandatory < '^(JSA-[0-9]{4}-[0-9]{4}|CVE-[0-9]{4}-[0-9]{4,}|GHSA(-[23456789cfghjmpqrvwx]{4}){3})$'
+ - severity (string, choicelist[resourceBundle]) mandatory < 'low', 'medium', 'high', 'critical'
+ - cvss (double) < '[0,10]'
+ - cves (string) multiple < '^(CVE-[0-9]{4}-[0-9]{4,}|JSA-[0-9]{4}-[0-9]{4}([.][0-9]+)?)$'
+ - advisoryUrl (string) < '^https://[^ ]+$'
+ - publishedDate (date)
+ - summary (string, textarea) i18n
+ - published (boolean) = false autocreated hidden
+ - fixedIn (string) mandatory multiple < '^(?!.*[.][.])([A-Za-z0-9_.-]+:)?[A-Za-z0-9_.-]+@(?=[0-9A-Za-z._+-]{1,64}$)(?![0-9.]*[0-9]{10})[0-9]+([-._+][0-9A-Za-z][0-9A-Za-z._+-]*)?$'
+ - introducedIn (string) multiple < '^(?!.*[.][.])([A-Za-z0-9_.-]+:)?[A-Za-z0-9_.-]+@(?=[0-9A-Za-z._+-]{1,64}$)(?![0-9.]*[0-9]{10})[0-9]+([-._+][0-9A-Za-z][0-9A-Za-z._+-]*)?$'
+
+// The companies of a store, under the site node "companies" (docs/companies.md).
+[jnt:forgeCompanies] > jnt:content, jmix:list
+ + * (jnt:forgeCompany) = jnt:forgeCompany
+
+// A company: its name, the Maven group ids its members may upload, the Jahia groups
+// whose members belong to it, and the prefixes of the git URLs its members may register.
+[jnt:forgeCompany] > jnt:content
+ - companyName (string) mandatory
+ - groupIds (string) multiple indexed=no
+ - groups (string) multiple indexed=no
+ - gitUrlPrefixes (string) multiple indexed=no

@@ -27,6 +27,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.File;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -37,6 +38,7 @@ import java.util.List;
 import java.util.function.BiPredicate;
 import javax.jcr.PathNotFoundException;
 import javax.jcr.RepositoryException;
+import org.apache.commons.io.FileUtils;
 import org.eclipse.jgit.api.Git;
 import org.jahia.modules.external.ExternalData;
 import org.junit.jupiter.api.BeforeAll;
@@ -120,6 +122,31 @@ class GitStoreDataSourceTest {
         url = work.toUri().toString();
     }
 
+    /** The copy of a module kept in memory, through its archive as the JCR keeps it. */
+    private static final class MemoryStorage implements StoreCopyStorage {
+        private byte[] bytes;
+
+        @Override
+        public StoreCopy read() throws IOException {
+            return bytes == null ? null : StoreCopy.fromBytes(bytes);
+        }
+
+        @Override
+        public String revision() throws IOException {
+            return bytes == null ? null : StoreCopy.fromBytes(bytes).revision();
+        }
+
+        @Override
+        public void write(StoreCopy copy) throws IOException {
+            bytes = copy.toBytes();
+        }
+
+        @Override
+        public void delete() {
+            bytes = null;
+        }
+    }
+
     private static void write(Path dir, String name, String content) throws Exception {
         Files.write(dir.resolve(name), content.getBytes(StandardCharsets.UTF_8));
     }
@@ -130,9 +157,10 @@ class GitStoreDataSourceTest {
     }
 
     private static GitStoreDataSource dataSource() throws Exception {
-        GitStoreDataSource ds = new GitStoreDataSource(new GitRepositoryReader(cacheDir, url), null, new HashSet<>(Arrays.asList("en", "fr")),
+        GitStoreDataSource ds = new GitStoreDataSource(url, cacheDir, new MemoryStorage(), null, new HashSet<>(Arrays.asList("en", "fr")),
                 "/sites/store/contents/modules-repository/sample", "/files/live/sites/store/contents/modules-repository/sample", TYPES);
         ds.setCategoryResolver(name -> "Administration".equals(name) ? "uuid-of-administration" : null);
+        ds.refresh();
         return ds;
     }
 
@@ -279,6 +307,45 @@ class GitStoreDataSourceTest {
     }
 
     @Test
+    @DisplayName("two branches of one repository are read and kept apart")
+    void branches() throws Exception {
+        Path repo = tmp.resolve("branches");
+        Files.createDirectories(repo.resolve("store"));
+        String version = "{\"version\": \"1.0.0\", \"artifact\": \"https://example.com/1.0.0.jar\"}";
+        String other = "{\"version\": \"2.0.0\", \"artifact\": \"https://example.com/2.0.0.jar\"}";
+        File cache = tmp.resolve("cache3").toFile();
+        try (Git git = Git.init().setDirectory(repo.toFile()).setInitialBranch("main").call()) {
+            write(repo, "store.json", storeJson("", version));
+            write(repo, "store/description.md", "A sample.\n");
+            write(repo, "store/description.fr.md", "Un exemple.\n");
+            commit(git, "main");
+            git.checkout().setCreateBranch(true).setName("store-data").call();
+            write(repo, "store.json", storeJson("", other));
+            commit(git, "store-data");
+            String repoUrl = repo.toUri().toString();
+
+            MemoryStorage defaultCopy = new MemoryStorage();
+            MemoryStorage branchCopy = new MemoryStorage();
+            GitStoreDataSource onDefault = new GitStoreDataSource(repoUrl, cache, defaultCopy, null,
+                    Collections.singleton("en"), "/x", null, TYPES);
+            GitStoreDataSource onBranch = new GitStoreDataSource(repoUrl, cache, branchCopy, "store-data",
+                    Collections.singleton("en"), "/y", null, TYPES);
+            onDefault.refresh();
+            onBranch.refresh();
+            assertThat(onDefault.getChildren("/")).contains("1.0.0").doesNotContain("2.0.0");
+            assertThat(onBranch.getChildren("/")).contains("2.0.0").doesNotContain("1.0.0");
+
+            assertThat(cache.list()).as("a fetch leaves nothing on the disk").isEmpty();
+
+            // Each one finds its own copy again after a restart.
+            assertThat(new GitStoreDataSource(repoUrl, cache, defaultCopy, null, Collections.singleton("en"), "/x", null, TYPES)
+                    .getChildren("/")).contains("1.0.0").doesNotContain("2.0.0");
+            assertThat(new GitStoreDataSource(repoUrl, cache, branchCopy, "store-data", Collections.singleton("en"), "/y", null,
+                    TYPES).getChildren("/")).contains("2.0.0").doesNotContain("1.0.0");
+        }
+    }
+
+    @Test
     @DisplayName("a reading is kept until a refresh, and a refresh that fails keeps it")
     void refresh() throws Exception {
         Path repo = tmp.resolve("refresh");
@@ -290,8 +357,12 @@ class GitStoreDataSourceTest {
             write(repo, "store/description.md", "A sample.\n");
             write(repo, "store/description.fr.md", "Un exemple.\n");
             commit(git, "1.0.0");
-            GitStoreDataSource ds = new GitStoreDataSource(new GitRepositoryReader(tmp.resolve("cache2").toFile(), repo.toUri().toString()),
+            MemoryStorage copy = new MemoryStorage();
+            GitStoreDataSource ds = new GitStoreDataSource(repo.toUri().toString(), tmp.resolve("cache2").toFile(), copy,
                     null, Collections.singleton("en"), "/x", null, TYPES);
+            assertThatThrownBy(() -> ds.getChildren("/")).as("a read never calls the repository")
+                    .isInstanceOf(RepositoryException.class).hasMessageContaining("keeps no copy");
+            ds.refresh();
             assertThat(ds.getChildren("/")).containsExactly("icon", "screenshots", "files", "tabs", "video", "1.0.0");
 
             write(repo, "store.json", storeJson("", newVersion, oldVersion));
@@ -301,11 +372,28 @@ class GitStoreDataSourceTest {
             ds.refresh();
             assertThat(ds.getChildren("/")).containsExactly("icon", "screenshots", "files", "tabs", "video", "1.1.0", "1.0.0");
 
+            // A version that the repository changes gets another fingerprint; one it leaves alone keeps its own.
+            String untouched = ds.getItemByPath("/1.1.0").getProperties().get("fingerprint")[0];
+            String before = ds.getItemByPath("/1.0.0").getProperties().get("fingerprint")[0];
+            write(repo, "store.json", storeJson("", newVersion, oldVersion.replace("example.com/1.0.0", "example.com/other/1.0.0")));
+            commit(git, "another artefact for 1.0.0");
+            ds.refresh();
+            assertThat(ds.getItemByPath("/1.0.0").getProperties().get("fingerprint")[0]).isNotEqualTo(before);
+            assertThat(ds.getItemByPath("/1.1.0").getProperties().get("fingerprint")[0]).isEqualTo(untouched);
+
             write(repo, "store.json", "not an object\n");
             commit(git, "broken");
             assertThatThrownBy(ds::refresh).isInstanceOf(StoreManifestException.class).hasMessageContaining("JSON object");
             assertThat(ds.getChildren("/")).as("the previous reading stays")
                     .containsExactly("icon", "screenshots", "files", "tabs", "video", "1.1.0", "1.0.0");
+
+            // A store that restarts serves its own copy, the last one that passed, with no repository to call.
+            String repoUrl = repo.toUri().toString();
+            FileUtils.deleteDirectory(repo.toFile());
+            GitStoreDataSource restarted = new GitStoreDataSource(
+                    repoUrl, tmp.resolve("cache2").toFile(), copy,
+                    null, Collections.singleton("en"), "/x", null, TYPES);
+            assertThat(restarted.getChildren("/")).containsExactly("icon", "screenshots", "files", "tabs", "video", "1.1.0", "1.0.0");
         }
     }
 
@@ -318,7 +406,7 @@ class GitStoreDataSourceTest {
             write(empty, "README.md", "nothing");
             commit(git, "init");
         }
-        assertThatThrownBy(source(empty)::isAvailable).isInstanceOf(RepositoryException.class).hasMessageContaining("store.json");
+        assertThatThrownBy(source(empty)::refresh).hasMessageContaining("store.json");
 
         Path noNotes = tmp.resolve("nonotes");
         Files.createDirectories(noNotes.resolve("store"));
@@ -328,7 +416,7 @@ class GitStoreDataSourceTest {
             write(noNotes, "store/description.fr.md", "Un exemple.\n");
             commit(git, "init");
         }
-        assertThatThrownBy(source(noNotes)::isAvailable).hasMessageContaining("1.1.0").hasMessageContaining("store/1.1.0/notes.md");
+        assertThatThrownBy(source(noNotes)::refresh).hasMessageContaining("1.1.0").hasMessageContaining("store/1.1.0/notes.md");
 
         Path noTabFile = tmp.resolve("notab");
         Files.createDirectories(noTabFile.resolve("store"));
@@ -338,7 +426,7 @@ class GitStoreDataSourceTest {
             write(noTabFile, "store/description.fr.md", "Un exemple.\n");
             commit(git, "init");
         }
-        assertThatThrownBy(source(noTabFile)::isAvailable).hasMessageContaining("How to install").hasMessageContaining("store/install.md");
+        assertThatThrownBy(source(noTabFile)::refresh).hasMessageContaining("How to install").hasMessageContaining("store/install.md");
 
         Path noDescription = tmp.resolve("nodescription");
         Files.createDirectories(noDescription);
@@ -346,11 +434,11 @@ class GitStoreDataSourceTest {
             write(noDescription, "store.json", storeJson("", V_0_9_0));
             commit(git, "init");
         }
-        assertThatThrownBy(source(noDescription)::isAvailable).hasMessageContaining("description").hasMessageContaining("store/description.md");
+        assertThatThrownBy(source(noDescription)::refresh).hasMessageContaining("description").hasMessageContaining("store/description.md");
     }
 
     private static GitStoreDataSource source(Path repository) throws Exception {
-        return new GitStoreDataSource(new GitRepositoryReader(cacheDir, repository.toUri().toString()), null,
+        return new GitStoreDataSource(repository.toUri().toString(), cacheDir, new MemoryStorage(), null,
                 Collections.singleton("en"), "/x", null, TYPES);
     }
 }

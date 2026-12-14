@@ -65,6 +65,12 @@ public class RefreshGitModule extends Action {
 
     static final String PERMISSION_UPLOAD = "jahiaForgeUploadModule";
     static final String PERMISSION_ADMIN = "siteAdminForgeSettings";
+    static final String PERMISSION_MODERATE = "jahiaForgeModerateModule";
+
+    /** True for who manages every module of the store: its administrator, or a store administrator. */
+    static boolean managesStore(RenderContext renderContext) {
+        return renderContext.getSite().hasPermission(PERMISSION_ADMIN) || renderContext.getSite().hasPermission(PERMISSION_MODERATE);
+    }
 
     private static final Logger LOGGER = LoggerFactory.getLogger(RefreshGitModule.class);
 
@@ -96,7 +102,7 @@ public class RefreshGitModule extends Action {
         }
         final String name = module.getName();
         final String username = session.getUser().getUsername();
-        final boolean admin = renderContext.getSite().hasPermission(PERMISSION_ADMIN);
+        final boolean admin = managesStore(renderContext);
         final String repositoryPath = repository.getPath();
 
         // The mount point lives under /mounts, which the developer cannot read: resolve it as system.

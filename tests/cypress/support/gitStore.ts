@@ -124,11 +124,15 @@ export class GitRepositoryInJahia {
         return Cypress.env('JAHIA_INTERNAL_URL') || 'http://localhost:8080';
     }
 
-    /** Replace the content of the repository with these files, as one commit, and publish it. */
-    publish(files: RepositoryFiles, message = 'store data'): void {
+    /**
+     * Replace the content of the repository with these files, as one commit, and publish it.
+     *
+     * @param branches the files of each other branch than `main`, by its name
+     */
+    publish(files: RepositoryFiles, message = 'store data', branches: Record<string, RepositoryFiles> = {}): void {
         cy.log(`repository ${this.name}: ${Object.keys(files).length} files`);
         cy.apollo({mutation: deleteNodeDoc, variables: {path: this.folder}, errorPolicy: 'all'});
-        cy.task<string[]>('buildGitRepository', {name: this.name, files, message}).then(paths => {
+        cy.task<string[]>('buildGitRepository', {name: this.name, files, message, branches}).then(paths => {
             const folders = new Set<string>();
             for (const p of paths) {
                 const parts = p.split('/');

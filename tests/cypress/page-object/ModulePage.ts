@@ -112,9 +112,12 @@ export class ModulePage {
 
     /** Press "Remove from the store" and confirm; the browser lands on the My modules page. */
     removeFromStore(): void {
-        cy.get('[data-module-delete="git"][data-module-delete-ready="true"]', {timeout: 20000}).within(() => {
-            cy.get('button').first().click();
-            cy.get('button.store-btn--danger').click();
+        // The removal ends with a page load, which would break an assertion pending on the location.
+        this.waitForReload(() => {
+            cy.get('[data-module-delete="git"][data-module-delete-ready="true"]', {timeout: 20000}).within(() => {
+                cy.get('button').first().click();
+                cy.get('button.store-btn--danger').click();
+            });
         });
         cy.location('pathname', {timeout: 30000}).should('include', 'my-modules.html');
     }

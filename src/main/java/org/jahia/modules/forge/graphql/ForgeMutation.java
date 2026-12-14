@@ -35,8 +35,9 @@ public class ForgeMutation {
     @GraphQLDescription("Register a git-backed module: the repository is read first, and one that fails the store.json contract is refused with the reason")
     public GqlGitModule registerGitModule(
             @GraphQLName("siteKey") @GraphQLNonNull final String siteKey,
-            @GraphQLName("gitUrl") @GraphQLNonNull @GraphQLDescription("The HTTP URL of the repository") final String gitUrl) {
-        return GitModuleMutationExtension.register(siteKey, gitUrl);
+            @GraphQLName("gitUrl") @GraphQLNonNull @GraphQLDescription("The HTTP URL of the repository") final String gitUrl,
+            @GraphQLName("branch") @GraphQLDescription("The branch that holds store.json; the branch of the store settings, or the default branch of the repository, when absent") final String branch) {
+        return GitModuleMutationExtension.register(siteKey, gitUrl, branch);
     }
 
     @GraphQLField
@@ -53,8 +54,9 @@ public class ForgeMutation {
     @GraphQLDescription("Read the repository of a git-backed module again, now. The previous reading stays when the repository cannot be read.")
     public Boolean refreshGitModule(
             @GraphQLName("siteKey") @GraphQLNonNull final String siteKey,
-            @GraphQLName("name") @GraphQLNonNull final String name) {
-        return GitModuleMutationExtension.refresh(siteKey, name);
+            @GraphQLName("name") @GraphQLNonNull final String name,
+            @GraphQLName("version") @GraphQLDescription("A version whose archive the store downloads again, and validates again in full; none when absent") final String version) {
+        return GitModuleMutationExtension.refresh(siteKey, name, version);
     }
 
     @GraphQLField
@@ -88,6 +90,28 @@ public class ForgeMutation {
             @GraphQLName("version") @GraphQLNonNull final String version,
             @GraphQLName("reason") @GraphQLNonNull final String reason) {
         return ValidationExtension.invalidate(siteKey, moduleName, version, reason);
+    }
+
+    @GraphQLField
+    @GraphQLName("saveCompany")
+    @GraphQLDescription("Create a company of a store, or update the one of the given id. Each group gets access to the node of the company, and a group that left loses it. For an administrator of the store settings.")
+    public GqlCompany saveCompany(
+            @GraphQLName("siteKey") @GraphQLNonNull final String siteKey,
+            @GraphQLName("id") @GraphQLDescription("The id of the company to update; none to create one") final String id,
+            @GraphQLName("name") @GraphQLNonNull final String name,
+            @GraphQLName("groupIds") @GraphQLDescription("The Maven group ids a member may upload modules of") final List<String> groupIds,
+            @GraphQLName("groups") @GraphQLDescription("The names of the Jahia groups whose members belong to the company") final List<String> groups,
+            @GraphQLName("gitUrlPrefixes") @GraphQLDescription("The prefixes of the git URLs a member may register") final List<String> gitUrlPrefixes) {
+        return CompanyExtension.save(siteKey, id, name, groupIds, groups, gitUrlPrefixes);
+    }
+
+    @GraphQLField
+    @GraphQLName("deleteCompany")
+    @GraphQLDescription("Remove a company of a store. For an administrator of the store settings.")
+    public Boolean deleteCompany(
+            @GraphQLName("siteKey") @GraphQLNonNull final String siteKey,
+            @GraphQLName("id") @GraphQLNonNull final String id) {
+        return CompanyExtension.delete(siteKey, id);
     }
 
     @GraphQLField

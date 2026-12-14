@@ -58,6 +58,7 @@ public class GitStoreProviderFactory implements ProviderFactory {
     public static final String NODE_TYPE = "jnt:gitStoreMountPoint";
     public static final String P_GIT_URL = "j:gitUrl";
     public static final String P_REGISTERED_BY = "j:registeredBy";
+    public static final String P_BRANCH = "j:branch";
 
     private static final Logger LOGGER = LoggerFactory.getLogger(GitStoreProviderFactory.class);
     /** The servlet that serves a {@code jnt:file} of the live workspace by its path. */
@@ -85,18 +86,13 @@ public class GitStoreProviderFactory implements ProviderFactory {
         String url = mountPoint.getProperty(P_GIT_URL).getString();
         String path = mountPoint.getPath();
 
-        GitRepositoryReader reader;
-        try {
-            reader = new GitRepositoryReader(settings.getCacheDir(), url);
-        } catch (IOException e) {
-            throw new RepositoryException("Cannot open the git cache for " + url, e);
-        }
-        GitStoreDataSource dataSource = new GitStoreDataSource(reader, settings.getBranch(), siteLanguages(path), path,
-                StringUtils.defaultString(Jahia.getContextPath()) + FILES_SERVLET + path);
-        dataSource.setRegisteredBy(optional(mountPoint, P_REGISTERED_BY));
         String siteKey = StringUtils.substringBetween(path, JahiaSitesService.SITES_JCR_PATH + "/", "/");
         String moduleName = StringUtils.substringAfterLast(path, "/");
-        dataSource.setPublicationGate((version, sha256) -> validationService.mayPublish(siteKey, moduleName, version, sha256));
+        GitStoreDataSource dataSource = new GitStoreDataSource(url, settings.getCacheDir(), new JcrStoreCopyStorage(siteKey, moduleName),
+                StringUtils.defaultIfBlank(optional(mountPoint, P_BRANCH), settings.getBranch()), siteLanguages(path), path,
+                StringUtils.defaultString(Jahia.getContextPath()) + FILES_SERVLET + path);
+        dataSource.setRegisteredBy(optional(mountPoint, P_REGISTERED_BY));
+        dataSource.setPublicationGate((version, fingerprint) -> validationService.mayPublish(siteKey, moduleName, version, fingerprint));
         dataSource.setCategoryResolver(name -> categoryId(siteKey, name));
 
         ExternalContentStoreProvider provider = externalContentStoreProviderFactory.newProvider();

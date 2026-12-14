@@ -20,11 +20,11 @@ export class MyModulesPage {
      * until the stamp is gone: the page load replaces the window, and the logger of the test
      * harness injects commands on load that would break a chain pending on a DOM node.
      */
-    registerRepository(url: string): MyModulesPage {
+    registerRepository(url: string, branch = ''): MyModulesPage {
         cy.window().then(w => {
             (w as unknown as {__beforeRegister?: boolean}).__beforeRegister = true;
         });
-        this.submitRepository(url);
+        this.submitRepository(url, branch);
         cy.window({timeout: 60000}).should(w => {
             expect((w as unknown as {__beforeRegister?: boolean}).__beforeRegister, 'the page reloaded').to.be.undefined;
         });
@@ -38,9 +38,13 @@ export class MyModulesPage {
         return this;
     }
 
-    private submitRepository(url: string): void {
+    private submitRepository(url: string, branch = ''): void {
         cy.get('[data-git-register-ready="true"]', {timeout: 20000}).within(() => {
             cy.get('input[name="gitUrl"]').clear().type(url);
+            if (branch) {
+                cy.get('input[name="branch"]').clear().type(branch);
+            }
+
             cy.get('button[type="submit"]').click();
         });
     }

@@ -90,7 +90,8 @@ describe('A version is validated before it reaches the public', () => {
                 {key: 'integrity', name: 'Integrity', description: 'SHA-256'},
                 {key: 'quality', name: 'Code quality', description: 'quality gate'},
                 {key: 'code-review', name: 'Code review', description: 'conventions of a Jahia module'},
-                {key: 'security', name: 'Security', description: 'known vulnerabilities'}
+                {key: 'security', name: 'Security', description: 'known vulnerabilities'},
+                {key: 'version', name: 'Version', description: 'a store administrator approves it'}
             ])
             .expectStep('integrity', 'done', 'The store holds the archive itself')
             .expectStep('quality', 'done', 'Quality gate passed')
@@ -178,5 +179,25 @@ describe('A version is validated before it reaches the public', () => {
         Catalogue.of(siteKey).expectVersions(moduleName, []);
         cy.login();
         validationOf(siteKey, moduleName, version).its('status').should('eq', 'rejected');
+    });
+
+    it('the administrator works a version from its line: one box per step, "Check all", and a refresh of the version', () => {
+        cy.login(admin.username, admin.password);
+        ValidationDashboardPage.visit(siteKey)
+            .record(moduleName, version)
+            .checkAll()
+            .expectStatus('approved')
+            .expectReason('')
+            .expectCheck('security', 'approved')
+            .toggleCheck('security')
+            .expectStatus('review')
+            .expectCheck('security', 'review')
+            .toggleCheck('security')
+            .expectStatus('approved')
+            // The refresh of a version validates it again: the steps of the assistants wait again.
+            .refresh()
+            .expectStatus('review')
+            .expectCheck('quality', 'approved')
+            .expectCheck('security', 'review');
     });
 });

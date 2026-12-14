@@ -1,9 +1,10 @@
-import {createSite, createUser, deleteSite, deleteUser, grantRoles, publishAndWaitJobEnding} from '@jahia/cypress';
+import {createSite, createUser, deleteSite, deleteUser, getNodeByPath, grantRoles, publishAndWaitJobEnding} from '@jahia/cypress';
 import {GitModule, GitRepositoryInJahia, gitModulesOf, proxyUrl, storeBranchSetting, storeFiles, unregisterGitModule} from '../support/gitStore';
 import {MyModulesPage} from '../page-object/MyModulesPage';
 import {ModulePage} from '../page-object/ModulePage';
 import {Catalogue} from '../page-object/Catalogue';
 import {Storefront} from '../page-object/Storefront';
+import {validationOf} from '../support/validation';
 import {SHARED_CATEGORIES_PATH, createSharedCategory, deleteSharedCategory} from '../support/sharedCategories';
 import {DocumentNode} from 'graphql';
 
@@ -65,6 +66,18 @@ describe('A module read from a git repository', () => {
         versions: sampleModule.versions.map(v => (v.number === '2.0.0' ? {...v, disabled: false, notes: 'Released at last.'} : v))
     };
 
+    /** A module whose store data is on another branch than the default one of its repository. */
+    const branchModule: GitModule = {
+        name: 'cy-branch-module',
+        groupId: 'org.example.modules',
+        title: 'Cypress Branch Module',
+        description: 'A module described on a branch of its own.',
+        versions: [{number: '1.0.0', artifact: artifact('1.0.0'), date: '2026-01-15', notes: 'First release.'}]
+    };
+
+    /** A store administrator, who manages every module of the store without owning one. */
+    const manager = 'gitmanager';
+
     const filesWithOverview = (module: GitModule) => ({...storeFiles(module), 'store/overview.png': {file: 'assets/icon.png'}});
 
     before(function () {
@@ -89,6 +102,8 @@ describe('A module read from a git repository', () => {
         createSite(siteKey, {languages: 'en', templateSet: 'jahia-store-template', serverName: 'gitstore.local', locale: 'en'});
         createUser(developer.username, developer.password);
         grantRoles(`/sites/${siteKey}`, ['store-developer'], developer.username, 'USER');
+        createUser(manager, developer.password);
+        grantRoles(`/sites/${siteKey}`, ['store-administrator'], manager, 'USER');
         // The root category of a store is in the shared tree of the categories (JSTORE-SEC-001).
         createSharedCategory(rootCategoryName).then(rootCategoryUuid => {
             cy.apollo({mutation: setRootCategoryDoc, variables: {siteKey, rootCategoryUuid}});
@@ -107,9 +122,11 @@ describe('A module read from a git repository', () => {
     after(() => {
         cy.login();
         unregisterGitModule(siteKey, sampleModule.name);
+        unregisterGitModule(siteKey, branchModule.name);
         deleteSite(siteKey);
         deleteSharedCategory(rootCategoryName);
         deleteUser(developer.username);
+        deleteUser(manager);
         storeBranchSetting.write(storeBranchBefore);
     });
 
@@ -195,6 +212,49 @@ describe('A module read from a git repository', () => {
         new GitRepositoryInJahia(siteKey, 'broken-module').publish({'README.md': 'No store.json here.\n'});
         cy.login(developer.username, developer.password);
         MyModulesPage.visit(siteKey).registerRepositoryRefused(new GitRepositoryInJahia(siteKey, 'broken-module').url(), 'store.json');
+    });
+
+    it('a registration names the branch that holds store.json, and a refresh reads that branch again', () => {
+        cy.login();
+        unregisterGitModule(siteKey, branchModule.name);
+        const branchRepository = new GitRepositoryInJahia(siteKey, 'cy-branch-module');
+        // The default branch holds no store.json: only the branch `store-data` describes the module.
+        branchRepository.publish({'README.md': 'The code of the module.\n'}, 'code', {'store-data': storeFiles(branchModule)});
+        cy.login(developer.username, developer.password);
+        MyModulesPage.visit(siteKey).registerRepositoryRefused(branchRepository.url(), 'store.json');
+        MyModulesPage.visit(siteKey)
+            .registerRepository(branchRepository.url(), 'store-data')
+            .module(branchModule.title)
+            .expectReadFromGit();
+
+        cy.login();
+        branchRepository.publish({'README.md': 'The code of the module.\n'}, 'code', {
+            'store-data': storeFiles({...branchModule, title: 'Cypress Branch Module, renamed'})
+        });
+        cy.login(developer.username, developer.password);
+        ModulePage.visit(siteKey, branchModule.name).refreshFromGit();
+        MyModulesPage.visit(siteKey).module('Cypress Branch Module, renamed').expectReadFromGit();
+    });
+
+    it('a store administrator removes a module they did not register, and its validations go with it', () => {
+        cy.login();
+        validationOf(siteKey, branchModule.name, '1.0.0').should('not.be.null');
+        cy.login(manager, developer.password);
+        ModulePage.visit(siteKey, branchModule.name).removeFromStore();
+        cy.login();
+        gitModulesOf(siteKey).should(modules => {
+            expect(modules.map(m => m.name)).to.not.include(branchModule.name);
+        });
+        getNodeByPath(`/sites/${siteKey}/contents/validations/${branchModule.name}`, [], 'en', [], 'EDIT', {errorPolicy: 'all', fetchPolicy: 'no-cache'})
+            .its('data.jcr.nodeByPath').should('not.exist');
+        Catalogue.of(siteKey).expectNoModule(branchModule.name);
+
+        // Nothing of the first registration is left: the same repository registers again.
+        cy.login(developer.username, developer.password);
+        MyModulesPage.visit(siteKey)
+            .registerRepository(new GitRepositoryInJahia(siteKey, 'cy-branch-module').url(), 'store-data')
+            .module('Cypress Branch Module, renamed')
+            .expectReadFromGit();
     });
 
     it('the developer removes the module from the store, and the repository is untouched', () => {

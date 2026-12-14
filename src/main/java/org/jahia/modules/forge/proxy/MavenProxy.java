@@ -45,6 +45,10 @@ import org.jahia.services.content.JCRNodeWrapper;
 import org.jahia.services.content.JCRSessionFactory;
 import org.jahia.services.content.JCRSessionWrapper;
 
+import javax.jcr.Binary;
+import org.apache.commons.io.IOUtils;
+import org.jahia.services.content.JCRTemplate;
+import org.jahia.modules.forge.git.JcrArtefactStorage;
 import javax.jcr.RepositoryException;
 import javax.jcr.query.Query;
 import javax.servlet.Servlet;
@@ -181,6 +185,10 @@ public class MavenProxy extends HttpServlet {
             final JCRNodeWrapper declaredVersion = declaredVersion(session, siteName, path);
             final URI declared = artifactOf(declaredVersion);
             if (declared != null) {
+                // The archive the store kept when it validated the version, when it has one: no call to its host.
+                if (serveKept(siteName, declaredVersion, response)) {
+                    return;
+                }
                 streamArtifact(declared, null, declared.toString(), response,
                         declaredVersion.hasProperty("sha256") ? declaredVersion.getProperty("sha256").getString() : null);
                 return;
@@ -424,6 +432,36 @@ public class MavenProxy extends HttpServlet {
     }
 
     /** The artefact URL of a version node, or null when the node is null or its URL is not an http or https one. */
+    /**
+     * Send the archive that the store keeps for a version of a git-backed module, when it keeps
+     * one with the SHA-256 the version states now. False when it keeps none: the caller fetches it.
+     */
+    private static boolean serveKept(final String siteName, final JCRNodeWrapper version, final HttpServletResponse response)
+            throws RepositoryException {
+        if (!version.hasProperty("sha256")) {
+            return false;
+        }
+        final String sha256 = version.getProperty("sha256").getString();
+        final String moduleName = version.getParent().getName();
+        final String number = version.getProperty("versionNumber").getString();
+        return JCRTemplate.getInstance().doExecuteWithSystemSession(systemSession -> {
+            Binary binary = JcrArtefactStorage.binary(systemSession, siteName, moduleName, number, sha256);
+            if (binary == null) {
+                return Boolean.FALSE;
+            }
+            try (InputStream in = binary.getStream()) {
+                response.setContentType("application/java-archive");
+                response.setContentLengthLong(binary.getSize());
+                IOUtils.copy(in, response.getOutputStream());
+            } catch (IOException e) {
+                throw new RepositoryException(e);
+            } finally {
+                binary.dispose();
+            }
+            return Boolean.TRUE;
+        });
+    }
+
     private static URI artifactOf(final JCRNodeWrapper version) throws RepositoryException {
         if (version == null) {
             return null;

@@ -33,6 +33,7 @@ public final class ModuleArtifact {
     private final String artifactUrl;
     private final String sourceUrl;
     private final String sha256;
+    private final String fingerprint;
 
     /** A version that states no SHA-256 of its archive. */
     public ModuleArtifact(String siteKey, String moduleName, String version, String groupId, String artifactUrl, String sourceUrl) {
@@ -47,6 +48,17 @@ public final class ModuleArtifact {
      */
     public ModuleArtifact(String siteKey, String moduleName, String version, String groupId, String artifactUrl, String sourceUrl,
                           String sha256) {
+        this(siteKey, moduleName, version, groupId, artifactUrl, sourceUrl, sha256, null);
+    }
+
+    /**
+     * @param fingerprint a digest of what the version states, or null: a validation holds for the
+     *                    fingerprint it was made with, and for no other
+     */
+    @SuppressWarnings("java:S107")
+    public ModuleArtifact(String siteKey, String moduleName, String version, String groupId, String artifactUrl, String sourceUrl,
+                          String sha256, String fingerprint) {
+        this.fingerprint = fingerprint == null || fingerprint.trim().isEmpty() ? null : fingerprint.trim();
         this.siteKey = siteKey;
         this.moduleName = moduleName;
         this.version = version;
@@ -83,6 +95,11 @@ public final class ModuleArtifact {
     /** The SHA-256 the version states for its archive, in lowercase hexadecimal, or null. */
     public String getSha256() {
         return sha256;
+    }
+
+    /** A digest of what the version states, or null when it states none. */
+    public String getFingerprint() {
+        return fingerprint;
     }
 
     /** True when the archive is on another host than the store, which serves it through its proxy. */

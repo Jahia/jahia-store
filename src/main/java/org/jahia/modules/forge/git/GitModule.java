@@ -49,10 +49,13 @@ public final class GitModule {
         private final List<String> dependencies;
         private final Instant date;
         private final List<GitFile> files;
+        private final String fingerprint;
 
         @SuppressWarnings("java:S107")
         Version(String number, String artifactUrl, String sha256, boolean disabled, String tag, String tagUrl, String changelogUrl,
-                String notesHtml, String requiredVersion, List<String> dependencies, Instant date, List<GitFile> files) {
+                String notesHtml, String requiredVersion, List<String> dependencies, Instant date, List<GitFile> files,
+                String fingerprint) {
+            this.fingerprint = fingerprint;
             this.number = number;
             this.artifactUrl = artifactUrl;
             this.sha256 = sha256;
@@ -78,6 +81,11 @@ public final class GitModule {
         /** The SHA-256 the repository states for the artefact, in lowercase hexadecimal, or null. */
         public String getSha256() {
             return sha256;
+        }
+
+        /** A digest of what the repository states for the version: another value means the version changed. */
+        public String getFingerprint() {
+            return fingerprint;
         }
 
         /** True when the repository disables the version: served unpublished, for the editors of the module only. */

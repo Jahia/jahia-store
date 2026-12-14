@@ -23,6 +23,7 @@
  */
 package org.jahia.modules.forge.actions;
 
+import org.jahia.modules.forge.company.Companies;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
@@ -31,6 +32,7 @@ import javax.servlet.http.HttpServletResponse;
 import org.jahia.bin.Action;
 import org.jahia.bin.ActionResult;
 import org.jahia.modules.forge.git.GitModule;
+import org.jahia.modules.forge.git.GitModuleLoader;
 import org.jahia.modules.forge.git.GitModuleRegistrations;
 import org.jahia.modules.forge.git.GitStoreSettings;
 import org.jahia.modules.forge.git.StoreManifestException;
@@ -62,6 +64,7 @@ import org.slf4j.LoggerFactory;
 public class RegisterGitModule extends Action {
 
     static final String PARAM_GIT_URL = "gitUrl";
+    static final String PARAM_BRANCH = "branch";
     static final String MODULES_REPOSITORY = "modules-repository";
 
     private static final Logger LOGGER = LoggerFactory.getLogger(RegisterGitModule.class);
@@ -99,14 +102,27 @@ public class RegisterGitModule extends Action {
             return GitModuleActions.error(session, ERR_INVALID_URL);
         }
 
-        final GitModule module;
+        final String branch;
         try {
-            module = GitModuleRegistrations.read(settings, url);
+            branch = GitModuleRegistrations.validateBranch(getParameter(parameters, PARAM_BRANCH));
+        } catch (StoreManifestException e) {
+            return GitModuleActions.errorWithReason(session, ERR_REPOSITORY, e.getMessage());
+        }
+
+        final String refusal = Companies.gitUrlRefusal(renderContext.getSite().getSiteKey(), session.getUser().getUsername(), url);
+        if (refusal != null) {
+            return GitModuleActions.errorWithReason(session, ERR_REPOSITORY, refusal);
+        }
+
+        final GitModuleLoader.Fetched fetched;
+        try {
+            fetched = GitModuleRegistrations.read(settings, url, branch);
         } catch (IOException | RuntimeException e) {
             LOGGER.warn("RegisterGitModule: refused {} for user {}: {}", ActionSecurityUtils.sanitizeForLog(url),
                     session.getUser().getUsername(), e.getMessage());
             return GitModuleActions.errorWithReason(session, ERR_REPOSITORY, e.getMessage());
         }
+        final GitModule module = fetched.getModule();
         final String name = module.getManifest().getName();
         final String username = session.getUser().getUsername();
         final String repositoryPath = target.getPath();
@@ -116,7 +132,7 @@ public class RegisterGitModule extends Action {
             if (GitModuleRegistrations.exists(systemSession, repository, name)) {
                 return Boolean.FALSE;
             }
-            GitModuleRegistrations.register(systemSession, repository, url, username, name);
+            GitModuleRegistrations.register(systemSession, repository, url, branch, username, fetched);
             return Boolean.TRUE;
         });
         if (!created) {

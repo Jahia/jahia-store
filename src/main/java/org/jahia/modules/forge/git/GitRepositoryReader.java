@@ -155,6 +155,11 @@ public class GitRepositoryReader implements Closeable {
         return local;
     }
 
+    /** True when the name can be the one of a branch. */
+    public static boolean isBranchName(String branch) {
+        return Repository.isValidRefName(HEADS_PREFIX + branch);
+    }
+
     /** The content of a file at a local ref, or null when the ref holds no such file. */
     public byte[] readFile(String ref, String path) throws IOException {
         try (RevWalk walk = new RevWalk(repository)) {

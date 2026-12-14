@@ -8,9 +8,9 @@ the store data of one real module.
 
 ## What the store reads
 
-The store reads one branch of the repository, the store branch. The administrator of the store
-names it for every module, and it is the default branch of the repository when the administrator
-names none. Ask which one it is before the first push.
+The store reads one branch of the repository, the store branch. You name it when you register
+the repository. When you name none, the store reads the branch that its administrator set for
+every module, or the default branch of the repository.
 
 On that branch the store reads two kinds of files:
 
@@ -217,7 +217,8 @@ jq . store.json
 ```
 
 The first time, register the repository: on the "My modules" page of the storefront, paste the
-HTTPS address of the repository and press "Register repository". The store reads the
+HTTPS address of the repository, name the branch that holds `store.json` when it is not the
+default one, and press "Register repository". The store reads the
 repository at once. When it refuses the repository, it names the file, the field and the cause:
 correct the repository, push, and register again.
 
@@ -231,8 +232,11 @@ curl --fail --user "$STORE_USER:$STORE_PASSWORD" \
   "https://store.example.com/modules/graphql"
 ```
 
-The store keeps what it read until the next refresh. A refresh that fails leaves the page of the
-module as it was, and tells you the cause.
+The store keeps its own copy of what it read, and shows that copy until the next refresh: a page
+of the store never calls your repository or your artefact. A refresh that fails leaves the page of
+the module as it was, and tells you the cause. Any change of a version takes it out of the
+store until a store administrator approves it again. The checks of the archive run again only when
+its `sha256` changes.
 
 ## What the repository does not decide
 
@@ -248,7 +252,7 @@ Some of what the page shows belongs to the store, and no field of `store.json` s
 
 | The store says | Correct it this way |
 |---|---|
-| The repository holds no `store.json` on the branch … | Push `store.json` to the root of the store branch. Check the name of the branch with the administrator. |
+| The repository holds no `store.json` on the branch … | Push `store.json` to the root of the store branch. Check the branch that the registration names. |
 | `store.json` is not valid JSON | Run `jq . store.json`: it names the line. A comma after the last item of a list is the usual cause. |
 | `store.json` holds a field the store does not know | Correct the spelling of the field, or remove it. |
 | `store.json` lacks the mandatory field … | Add the field. A version needs `version` and `artifact`, a tab `title` and `file`. |

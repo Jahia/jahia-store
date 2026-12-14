@@ -1,6 +1,6 @@
-import {createSite, createUser, deleteSite, deleteUser, grantRoles, publishAndWaitJobEnding} from '@jahia/cypress';
+import {createSite, createUser, deleteSite, deleteUser, getNodeByPath, grantRoles, publishAndWaitJobEnding} from '@jahia/cypress';
 import {GitModule, GitRepositoryInJahia, proxyUrl, publishArtefact, storeBranchSetting, storeFiles, unregisterGitModule} from '../support/gitStore';
-import {approveVersion, setApprovalRequired, validationOf} from '../support/validation';
+import {answerCheck, approveVersion, setApprovalRequired, validationOf} from '../support/validation';
 import {MyModulesPage} from '../page-object/MyModulesPage';
 import {ModulePage} from '../page-object/ModulePage';
 import {Catalogue} from '../page-object/Catalogue';
@@ -134,6 +134,13 @@ describe('Integrity of the archives of a git-backed module', () => {
         ModulePage.visit(siteKey, checkedModule.name).openVersions().expectCount(1).expectAbsent('1.1.0').expectAbsent('1.2.0');
         Catalogue.of(siteKey).expectVersions(checkedModule.name, ['1.0.0']);
         cy.request(proxyUrl(siteKey, checkedModule, '1.0.0')).its('body').should('eq', firstArchive);
+
+        // The store kept the archive it checked, and serves that one: a download calls no other host.
+        cy.login();
+        getNodeByPath(`/sites/${siteKey}/contents/git-store-data/${checkedModule.name}/1.0.0`, ['sha256'], 'en', [], 'EDIT', {fetchPolicy: 'no-cache'})
+            .its('data.jcr.nodeByPath.properties.0.value').should('eq', firstSha256);
+        getNodeByPath(`/sites/${siteKey}/contents/git-store-data/${checkedModule.name}/1.2.0`, [], 'en', [], 'EDIT', {errorPolicy: 'all', fetchPolicy: 'no-cache'})
+            .its('data.jcr.nodeByPath').should('not.exist');
     });
 
     it('a version that changes its archive after its validation leaves the public until it is validated again', () => {
@@ -155,5 +162,36 @@ describe('Integrity of the archives of a git-backed module', () => {
         cy.logout();
         ModulePage.visit(siteKey, checkedModule.name).expectDownloadOf('1.0.0', proxyUrl(siteKey, checkedModule, '1.0.0'));
         cy.request(proxyUrl(siteKey, checkedModule, '1.0.0')).its('body').should('eq', secondArchive);
+    });
+
+    it('a refresh that changes nothing keeps the validation; a change that keeps the archive asks for the approval of the version only', () => {
+        cy.login(developer.username, developer.password);
+        ModulePage.visit(siteKey, checkedModule.name).refreshFromGit();
+        cy.login();
+        integrityOf('1.0.0').its('status').should('eq', 'approved');
+
+        // Same archive, same SHA-256: only the notes of the version change.
+        repository.publish(storeFiles({
+            ...checkedModuleWithAnotherArchive,
+            versions: checkedModuleWithAnotherArchive.versions.map(v => (v.number === '1.0.0' ? {...v, notes: 'Notes written again.'} : v))
+        }), 'rewrite the notes of 1.0.0');
+        cy.login(developer.username, developer.password);
+        ModulePage.visit(siteKey, checkedModule.name).refreshFromGit();
+        cy.login();
+        validationOf(siteKey, checkedModule.name, '1.0.0').should(record => {
+            const statusOf = (key: string) => record.checks.find(check => check.key === key).status;
+            expect(record.status).to.equal('review');
+            expect(statusOf('version'), 'the version waits for an administrator').to.equal('review');
+            expect(statusOf('integrity'), 'the checks of the archive are kept').to.equal('approved');
+            expect(statusOf('code-review')).to.equal('approved');
+            expect(statusOf('security')).to.equal('approved');
+        });
+        cy.logout();
+        ModulePage.visit(siteKey, checkedModule.name).expectNoVersions();
+        Catalogue.of(siteKey).expectVersions(checkedModule.name, []);
+        cy.login();
+        answerCheck({siteKey, moduleName: checkedModule.name, version: '1.0.0', check: 'version', answer: 'approved: notes read'});
+        cy.logout();
+        Catalogue.of(siteKey).expectVersions(checkedModule.name, ['1.0.0']);
     });
 });

@@ -160,7 +160,7 @@ curl --fail --user "$STORE_USER:$STORE_PASSWORD" \
 
 ### Refresh an existing module
 
-The store reads the repository once and serves that reading until a refresh: after a release
+The store keeps its own copy of the repository and serves it until a refresh, with no call to the repository: after a release
 that adds a version, or any other change of `store.json` or of a file it names, call the refresh, from the release
 workflow of the repository for instance. A version the store never saw is validated on the
 way. [Refresh](docs/git-backed-modules.md#refresh) states who may call it and what it answers.

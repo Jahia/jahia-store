@@ -1,5 +1,9 @@
 package org.jahia.modules.forge.validation;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import org.jahia.modules.forge.git.JcrArtefactStorage;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -63,9 +67,36 @@ public class IntegrityValidator implements ModuleValidator {
                 return ValidationResult.rejected("The archive cannot be downloaded: " + artifact.getArtifactUrl() + " answers "
                         + response.getCode() + ".");
             }
-            return compare(artifact, response.getEntity().getContent());
+            return compareAndKeep(artifact, response.getEntity().getContent());
         } catch (IOException e) {
             throw new UncheckedIOException("The archive cannot be downloaded from " + artifact.getArtifactUrl(), e);
+        }
+    }
+
+    /**
+     * Download the archive once: compare it, and keep it in the store when it is the one the
+     * version states, so the store serves that archive from then on. An archive that fails the
+     * comparison takes the place of none, and the one the store kept for the version goes.
+     */
+    private static ValidationResult compareAndKeep(ModuleArtifact artifact, InputStream content) throws IOException {
+        Path file = Files.createTempFile("forge-artefact-", ".jar");
+        try {
+            try (InputStream in = content) {
+                Files.copy(in, file, StandardCopyOption.REPLACE_EXISTING);
+            }
+            ValidationResult result;
+            try (InputStream in = Files.newInputStream(file)) {
+                result = compare(artifact, in);
+            }
+            if (result.getStatus() == ValidationStatus.APPROVED) {
+                JcrArtefactStorage.write(artifact.getSiteKey(), artifact.getModuleName(), artifact.getVersion(), artifact.getSha256(),
+                        artifact.getArtifactUrl(), file);
+            } else {
+                JcrArtefactStorage.delete(artifact.getSiteKey(), artifact.getModuleName(), artifact.getVersion());
+            }
+            return result;
+        } finally {
+            Files.deleteIfExists(file);
         }
     }
 

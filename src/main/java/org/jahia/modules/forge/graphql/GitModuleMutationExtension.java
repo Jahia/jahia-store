@@ -31,11 +31,13 @@ import javax.jcr.RepositoryException;
 import org.apache.commons.lang.StringUtils;
 import org.apache.jackrabbit.core.fs.FileSystem;
 import org.jahia.modules.forge.git.GitModule;
+import org.jahia.modules.forge.git.GitModuleLoader;
 import org.jahia.modules.forge.git.GitModuleRegistrations;
 import org.jahia.modules.forge.git.GitStoreDataSource;
 import org.jahia.modules.forge.git.GitStoreProviderFactory;
 import org.jahia.modules.forge.git.GitStoreSettings;
 import org.jahia.modules.forge.git.StoreManifestException;
+import org.jahia.modules.forge.validation.ModuleArtifact;
 import org.jahia.modules.forge.validation.ValidationService;
 import org.jahia.osgi.BundleUtils;
 import org.jahia.services.cache.CacheHelper;
@@ -62,17 +64,20 @@ public final class GitModuleMutationExtension {
     private GitModuleMutationExtension() {
     }
 
-    public static GqlGitModule register(String siteKey, String gitUrl) {
+    public static GqlGitModule register(String siteKey, String gitUrl, String gitBranch) {
         final String url;
-        final GitModule module;
+        final String branch;
+        final GitModuleLoader.Fetched fetched;
         try {
             url = GitModuleRegistrations.validateGitUrl(gitUrl);
-            module = GitModuleRegistrations.read(settings(), url);
+            branch = GitModuleRegistrations.validateBranch(gitBranch);
+            fetched = GitModuleRegistrations.read(settings(), url, branch);
         } catch (IOException | RuntimeException e) {
             // StoreManifestException is the expected refusal; any other runtime failure of the
             // git transport is reported the same way rather than as a bare server error.
             throw new ForgeSettingsException("The repository " + StringUtils.trimToEmpty(gitUrl) + " cannot be registered: " + e.getMessage(), e);
         }
+        final GitModule module = fetched.getModule();
         final String name = module.getManifest().getName();
         final String registeredBy = JCRSessionFactory.getInstance().getCurrentUser() == null ? null
                 : JCRSessionFactory.getInstance().getCurrentUser().getUsername();
@@ -82,7 +87,7 @@ public final class GitModuleMutationExtension {
             if (GitModuleRegistrations.exists(session, repository, name)) {
                 throw new RepositoryException("A module named '" + name + "' already exists in the store");
             }
-            JCRNodeWrapper mount = GitModuleRegistrations.register(session, repository, url, registeredBy, name);
+            JCRNodeWrapper mount = GitModuleRegistrations.register(session, repository, url, branch, registeredBy, fetched);
             CacheHelper.flushOutputCachesForPath(SITES_PATH + siteKey, true);
             return describe(session.getNode(mount.getPath()), repository.getPath());
         });
@@ -106,9 +111,8 @@ public final class GitModuleMutationExtension {
             if (mount == null) {
                 return Boolean.FALSE;
             }
-            // JCRMountPointNode.remove() stops the provider before the node goes.
-            mount.remove();
-            session.save();
+            GitModuleRegistrations.remove(session, mount, siteKey, name);
+            validationService().forget(siteKey, name);
             CacheHelper.flushOutputCachesForPath(SITES_PATH + siteKey, true);
             return Boolean.TRUE;
         });
@@ -120,27 +124,36 @@ public final class GitModuleMutationExtension {
      * of the repository. False when the module is not a mounted git-backed module; a repository
      * that cannot be read keeps the previous reading and the mutation fails with the cause.
      */
-    public static Boolean refresh(String siteKey, String name) {
+    public static Boolean refresh(String siteKey, String name, String version) {
         return ForgeSiteAccess.executeAsSystemForSite(siteKey, PERMISSION_UPLOAD, "Git module refresh failed for site ", session -> {
             JCRNodeWrapper repository = modulesRepository(session, siteKey);
             JCRNodeWrapper mount = GitModuleRegistrations.mountOf(session, repository, name);
-            GitStoreDataSource dataSource = mount == null ? null : GitModuleRegistrations.dataSourceOf(mount);
-            if (dataSource == null) {
+            if (mount == null) {
                 return Boolean.FALSE;
             }
+            GitStoreDataSource dataSource = GitModuleRegistrations.dataSourceOf(mount);
             JCRSessionWrapper caller = JCRSessionFactory.getInstance().getCurrentUserSession();
             String username = caller.getUser().getUsername();
             if (!username.equals(GitModuleRegistrations.registeredBy(mount))
-                    && !caller.getNode(SITES_PATH + siteKey).hasPermission(PERMISSION)) {
+                    && !caller.getNode(SITES_PATH + siteKey).hasPermission(PERMISSION)
+                    && !caller.getNode(SITES_PATH + siteKey).hasPermission("jahiaForgeModerateModule")) {
                 throw new AccessDeniedException("Only the developer who registered " + name + ", or a store administrator, can refresh it");
             }
             GitModule reading;
             try {
-                reading = dataSource.refresh();
+                // A registration the store keeps no copy of is not mounted: the refresh brings it back.
+                reading = dataSource != null ? dataSource.refresh() : GitModuleRegistrations.recover(session, mount, settings(), siteKey, name);
             } catch (IOException | StoreManifestException e) {
                 throw new RepositoryException("The repository of " + name + " cannot be read: " + e.getMessage(), e);
             }
-            validationService().requestMissing(GitModuleRegistrations.artifactsOf(siteKey, reading), username);
+            List<ModuleArtifact> artifacts = GitModuleRegistrations.artifactsOf(siteKey, reading);
+            // A version named by the caller is validated again in full, which downloads its archive again.
+            for (ModuleArtifact artifact : artifacts) {
+                if (artifact.getVersion().equals(version)) {
+                    validationService().request(artifact, username);
+                }
+            }
+            validationService().requestMissing(artifacts, username);
             CacheHelper.flushOutputCachesForPath(SITES_PATH + siteKey, true);
             return Boolean.TRUE;
         });

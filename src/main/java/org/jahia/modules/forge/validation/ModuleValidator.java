@@ -45,6 +45,14 @@ public interface ModuleValidator {
         return 100;
     }
 
+    /**
+     * True when the check looks at the archive of the version only. Its result then holds as long
+     * as the SHA-256 of the archive does, whatever else changes in the version.
+     */
+    default boolean isAboutArtifact() {
+        return true;
+    }
+
     /** Run the check on a version. A thrown exception reads as a check waiting for review, with the message. */
     ValidationResult validate(ModuleArtifact artifact);
 }

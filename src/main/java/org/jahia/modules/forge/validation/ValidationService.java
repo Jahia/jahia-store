@@ -23,6 +23,7 @@
  */
 package org.jahia.modules.forge.validation;
 
+import org.jahia.modules.forge.company.Companies;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -59,7 +60,7 @@ public class ValidationService {
     /** The status of each version this instance read or wrote, by {@code site/module/version}. */
     private final Map<String, ValidationStatus> statuses = new ConcurrentHashMap<>();
     /** The SHA-256 each of these versions was validated with, empty for none, by the same key. */
-    private final Map<String, String> hashes = new ConcurrentHashMap<>();
+    private final Map<String, String> fingerprints = new ConcurrentHashMap<>();
 
     @Reference
     private ValidationSettings settings;
@@ -90,12 +91,40 @@ public class ValidationService {
      * each failure read as a check waiting for review. Returns the record.
      */
     public ValidationRecord request(ModuleArtifact artifact, String requestedBy) throws RepositoryException {
+        ValidationRecord record = request(artifact, requestedBy, null);
+        String refusal = companyRefusal(artifact, requestedBy);
+        return refusal == null ? record
+                : invalidate(artifact.getSiteKey(), artifact.getModuleName(), artifact.getVersion(), refusal, requestedBy);
+    }
+
+    /** Why the companies of the store refuse the group id of a version its requester brings, or null (docs/companies.md). */
+    private static String companyRefusal(ModuleArtifact artifact, String requestedBy) {
+        // A git-backed module answers to the git URL prefixes of the companies, at its registration.
+        if (artifact.getGroupId() == null || artifact.isExternal()) {
+            return null;
+        }
+        try {
+            return Companies.groupIdRefusal(artifact.getSiteKey(), requestedBy, artifact.getGroupId());
+        } catch (RepositoryException | RuntimeException e) {
+            LOGGER.warn("The companies of {} could not be read for {} {}: {}", artifact.getSiteKey(), artifact.getModuleName(),
+                    artifact.getVersion(), e.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * Validate a version that changed and kept its archive: the checks of the archive that passed
+     * in the previous record are kept, and the other checks run.
+     *
+     * @param previous the record whose checks of the archive are kept, or null to run every check
+     */
+    private ValidationRecord request(ModuleArtifact artifact, String requestedBy, ValidationRecord previous) throws RepositoryException {
         List<ModuleValidator> checks = getValidators();
         Map<String, ValidationResult> results = new LinkedHashMap<>();
         for (ModuleValidator validator : checks) {
-            ValidationResult result;
+            ValidationResult result = kept(validator, previous);
             try {
-                result = validator.validate(artifact);
+                result = result != null ? result : validator.validate(artifact);
             } catch (RuntimeException e) {
                 LOGGER.warn("The check {} failed on {} {}: {}", validator.getKey(), artifact.getModuleName(), artifact.getVersion(), e.getMessage());
                 result = ValidationResult.review(null, "The check failed: " + e.getMessage());
@@ -116,20 +145,36 @@ public class ValidationService {
     }
 
     /**
-     * Validate the versions of a module that were never validated, each once, and the ones whose
-     * archive changed: a version that states another SHA-256 than the one it was validated with.
+     * Validate the versions of a module that were never validated, each once, and the ones that
+     * changed: a version with another fingerprint than the one it was validated with, which a new
+     * SHA-256 of its archive gives too. The new validation replaces the record. With the same
+     * SHA-256, the checks of the archive that passed are kept and only the other checks start again.
      */
     public void requestMissing(List<ModuleArtifact> artifacts, String requestedBy) {
         for (ModuleArtifact artifact : artifacts) {
             try {
                 ValidationRecord record = read(artifact.getSiteKey(), artifact.getModuleName(), artifact.getVersion());
-                if (record == null || !StringUtils.defaultString(record.getSha256()).equals(StringUtils.defaultString(artifact.getSha256()))) {
-                    request(artifact, requestedBy);
+                if (record == null || !StringUtils.defaultString(record.getFingerprint()).equals(StringUtils.defaultString(artifact.getFingerprint()))) {
+                    boolean sameArchive = record != null && artifact.getSha256() != null && artifact.getSha256().equals(record.getSha256());
+                    request(artifact, requestedBy, sameArchive ? record : null);
                 }
             } catch (RepositoryException e) {
                 LOGGER.warn("Cannot validate {} {}: {}", artifact.getModuleName(), artifact.getVersion(), e.getMessage());
             }
         }
+    }
+
+    /** The result a check of the archive had in a previous record, when it passed; null to run the check. */
+    private static ValidationResult kept(ModuleValidator validator, ValidationRecord previous) {
+        if (previous == null || !validator.isAboutArtifact()) {
+            return null;
+        }
+        for (ValidationRecord.Check check : previous.getChecks()) {
+            if (check.getKey().equals(validator.getKey()) && check.getStatus() == ValidationStatus.APPROVED) {
+                return ValidationResult.of(ValidationStatus.APPROVED, check.getComments());
+            }
+        }
+        return null;
     }
 
     /**
@@ -211,7 +256,7 @@ public class ValidationService {
             status = ValidationStatus.PENDING;
         }
         statuses.put(key, status);
-        hashes.putIfAbsent(key, "");
+        fingerprints.putIfAbsent(key, "");
         return status;
     }
 
@@ -221,18 +266,35 @@ public class ValidationService {
     }
 
     /**
-     * True when the version may reach the public with the archive it states now: approved with
-     * this SHA-256, or approval not required. A version validated with one archive is not
-     * validated for another.
+     * True when the version may reach the public as it is now: approved with this fingerprint, or
+     * approval not required. A version validated in one state is not validated in another.
      *
-     * @param sha256 the SHA-256 the version states, in lowercase hexadecimal, or null
+     * @param fingerprint the fingerprint of the version now, or null
      */
-    public boolean mayPublish(String siteKey, String moduleName, String version, String sha256) {
+    public boolean mayPublish(String siteKey, String moduleName, String version, String fingerprint) {
         if (!settings.isApprovalRequired()) {
             return true;
         }
         return status(siteKey, moduleName, version) == ValidationStatus.APPROVED
-                && StringUtils.defaultString(hashes.get(key(siteKey, moduleName, version))).equals(StringUtils.defaultString(sha256));
+                && StringUtils.defaultString(fingerprints.get(key(siteKey, moduleName, version))).equals(StringUtils.defaultString(fingerprint));
+    }
+
+    /** Forget every record of a module, in both workspaces: the module left the store. */
+    public void forget(String siteKey, String moduleName) throws RepositoryException {
+        String path = ValidationRecords.folderPath(siteKey) + "/" + moduleName;
+        for (String workspace : new String[]{null, Constants.LIVE_WORKSPACE}) {
+            JCRTemplate.getInstance().doExecuteWithSystemSession(null, workspace, session -> {
+                if (session.nodeExists(path)) {
+                    session.getNode(path).remove();
+                    session.save();
+                }
+                return null;
+            });
+        }
+        String prefix = siteKey + "/" + moduleName + "/";
+        statuses.keySet().removeIf(key -> key.startsWith(prefix));
+        fingerprints.keySet().removeIf(key -> key.startsWith(prefix));
+        flush(siteKey);
     }
 
     /** One write of a record, applied to a workspace; returns the node it wrote. */
@@ -261,7 +323,7 @@ public class ValidationService {
 
     private void remember(ValidationRecord record) {
         statuses.put(key(record.getSiteKey(), record.getModuleName(), record.getVersion()), record.getStatus());
-        hashes.put(key(record.getSiteKey(), record.getModuleName(), record.getVersion()), StringUtils.defaultString(record.getSha256()));
+        fingerprints.put(key(record.getSiteKey(), record.getModuleName(), record.getVersion()), StringUtils.defaultString(record.getFingerprint()));
     }
 
     private static String key(String siteKey, String moduleName, String version) {

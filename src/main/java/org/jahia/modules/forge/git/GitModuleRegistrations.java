@@ -36,6 +36,8 @@ import org.jahia.services.content.JCRNodeWrapper;
 import org.jahia.services.content.JCRSessionWrapper;
 import org.jahia.services.content.JCRStoreProvider;
 import org.jahia.services.content.decorator.JCRMountPointNode;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * The registration of a git-backed module, as docs/git-backed-modules.md states it: one mount
@@ -46,6 +48,7 @@ import org.jahia.services.content.decorator.JCRMountPointNode;
 public final class GitModuleRegistrations {
 
     public static final String MOUNTS_PATH = "/mounts";
+    private static final Logger LOGGER = LoggerFactory.getLogger(GitModuleRegistrations.class);
 
     private GitModuleRegistrations() {
     }
@@ -70,16 +73,29 @@ public final class GitModuleRegistrations {
     }
 
     /**
-     * Read the repository as the provider will, so a repository that fails the contract is refused
-     * before anything is written.
+     * Read the repository, so one that fails the contract is refused before anything is written.
+     * The answer carries the module and the copy of its store data, which a registration keeps.
      *
+     * @param branch the branch the registration names, or null for the one of the settings
      * @throws IOException            when the remote cannot be read
      * @throws StoreManifestException when the repository fails the contract
      */
-    public static GitModule read(GitStoreSettings settings, String url) throws IOException {
-        try (GitRepositoryReader reader = new GitRepositoryReader(settings.getCacheDir(), url)) {
-            return GitModuleLoader.load(reader, settings.getBranch(), null);
+    public static GitModuleLoader.Fetched read(GitStoreSettings settings, String url, String branch) throws IOException {
+        return GitModuleLoader.fetch(settings.getCacheDir(), url, StringUtils.defaultIfBlank(branch, settings.getBranch()), null);
+    }
+
+    /**
+     * The branch a registration names for the store data of its repository, trimmed, or null when
+     * it names none: the store then reads the branch of its settings, or the default branch.
+     *
+     * @throws StoreManifestException when the value cannot be the name of a branch
+     */
+    public static String validateBranch(String branch) {
+        String name = StringUtils.trimToNull(branch);
+        if (name != null && !GitRepositoryReader.isBranchName(name)) {
+            throw new StoreManifestException("The branch is not a valid branch name: " + name);
         }
+        return name;
     }
 
     /** The name of the mount point node of a module. */
@@ -96,18 +112,68 @@ public final class GitModuleRegistrations {
      * Create the mount point node and save the session. The caller checks {@link #exists} first,
      * and reads the repository first. The provider is mounted by Jahia when the save lands.
      *
+     * @param branch       the branch the store data is read from, or null for the one of the settings
      * @param registeredBy the user the module is registered for, who the module reads as its creator
      */
-    public static JCRNodeWrapper register(JCRSessionWrapper session, JCRNodeWrapper repository, String url,
-                                          String registeredBy, String moduleName) throws RepositoryException {
+    public static JCRNodeWrapper register(JCRSessionWrapper session, JCRNodeWrapper repository, String url, String branch,
+                                          String registeredBy, GitModuleLoader.Fetched fetched) throws RepositoryException {
+        String moduleName = fetched.getModule().getManifest().getName();
+        // The copy first: the provider reads it as soon as the mount point lands.
+        try {
+            new JcrStoreCopyStorage(repository.getResolveSite().getSiteKey(), moduleName).write(fetched.getCopy());
+        } catch (IOException e) {
+            throw new RepositoryException("Cannot keep the copy of " + url + ": " + e.getMessage(), e);
+        }
         JCRNodeWrapper mount = session.getNode(MOUNTS_PATH).addNode(mountName(moduleName), GitStoreProviderFactory.NODE_TYPE);
         mount.setProperty(GitStoreProviderFactory.P_GIT_URL, url);
+        if (StringUtils.isNotBlank(branch)) {
+            mount.setProperty(GitStoreProviderFactory.P_BRANCH, branch);
+        }
         if (StringUtils.isNotBlank(registeredBy)) {
             mount.setProperty(GitStoreProviderFactory.P_REGISTERED_BY, registeredBy);
         }
         mount.setProperty(JCRMountPointNode.MOUNT_POINT_PROPERTY_NAME, repository);
         session.save();
         return mount;
+    }
+
+    /**
+     * Read the repository of a registration whose provider is not mounted, because the store keeps
+     * no copy of it: fetch it, keep the copy, and mount the provider again. Saves the session.
+     *
+     * @throws IOException            when the remote cannot be read
+     * @throws StoreManifestException when the repository fails the contract, or describes another module
+     */
+    public static GitModule recover(JCRSessionWrapper session, JCRNodeWrapper mount, GitStoreSettings settings, String siteKey,
+                                    String moduleName) throws IOException, RepositoryException {
+        String url = mount.getProperty(GitStoreProviderFactory.P_GIT_URL).getString();
+        String branch = mount.hasProperty(GitStoreProviderFactory.P_BRANCH) ? mount.getProperty(GitStoreProviderFactory.P_BRANCH).getString() : null;
+        GitModuleLoader.Fetched fetched = read(settings, url, branch);
+        if (!moduleName.equals(fetched.getModule().getManifest().getName())) {
+            throw new StoreManifestException("The repository now describes the module " + fetched.getModule().getManifest().getName()
+                    + ", not " + moduleName);
+        }
+        new JcrStoreCopyStorage(siteKey, moduleName).write(fetched.getCopy());
+        if (mount instanceof JCRMountPointNode) {
+            ((JCRMountPointNode) mount).setMountStatus(JCRMountPointNode.MountStatus.mounted);
+            session.save();
+        }
+        return fetched.getModule();
+    }
+
+    /**
+     * Remove a registration with the copy that the store keeps of its repository, and save the
+     * session. The repository itself is untouched.
+     */
+    public static void remove(JCRSessionWrapper session, JCRNodeWrapper mount, String siteKey, String moduleName) throws RepositoryException {
+        // JCRMountPointNode.remove() stops the provider before the node goes.
+        mount.remove();
+        session.save();
+        try {
+            new JcrStoreCopyStorage(siteKey, moduleName).delete();
+        } catch (IOException e) {
+            LOGGER.warn("The copy of the module {} of the site {} could not be removed: {}", moduleName, siteKey, e.getMessage());
+        }
     }
 
     /** The mount point node of a module of the repository, or null when the module is not git-backed. */
@@ -144,7 +210,7 @@ public final class GitModuleRegistrations {
         for (GitModule.Version version : module.getVersions()) {
             if (!version.isDisabled()) {
                 artifacts.add(new ModuleArtifact(siteKey, module.getManifest().getName(), version.getNumber(),
-                        module.getManifest().getGroupId(), version.getArtifactUrl(), module.getRepositoryUrl(), version.getSha256()));
+                        module.getManifest().getGroupId(), version.getArtifactUrl(), module.getRepositoryUrl(), version.getSha256(), version.getFingerprint()));
             }
         }
         return artifacts;
