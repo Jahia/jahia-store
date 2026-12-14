@@ -4,7 +4,7 @@
              xmlns:j="http://www.jahia.org/jahia/1.0"
              xmlns:jnt="http://www.jahia.org/jahia/nt/1.0">
     <store-administrator j:hidden="false"
-           j:permissionNames="jahiaForgeModerateModule jahiaForgeUploadModule jcr:all_live jcr:all_default publish"
+           j:permissionNames="jahiaForgeModerateModule jahiaForgeUploadModule jahiaForgeManageGitModule jcr:all_live jcr:all_default publish"
            j:privilegedAccess="true"
            j:roleGroup="site-role"
            jcr:primaryType="jnt:role">
@@ -34,5 +34,20 @@
                           jcr:primaryType="jnt:translation"
                           jcr:title="Private App Store developer"/>
     </store-developer>
+
+    <!-- The role a group of a company holds on the node of the company and on its folder
+         (docs/companies.md): its members read and write the data of the modules of the company,
+         register a git repository for it and refresh its modules. It carries no ACL permission,
+         for the reason given on store-developer. -->
+    <store-module-manager j:hidden="false"
+                         j:permissionNames="jahiaForgeManageGitModule jcr:read_default jcr:write_default jcr:read_live jcr:write_live"
+                         j:privilegedAccess="true"
+                         j:roleGroup="site-role"
+                         jcr:primaryType="jnt:role">
+        <j:translation_en jcr:description="Reads and writes the modules of a company, registers their git repository and refreshes them"
+                          jcr:language="en"
+                          jcr:primaryType="jnt:translation"
+                          jcr:title="Private App Store module manager"/>
+    </store-module-manager>
 
 </roles>

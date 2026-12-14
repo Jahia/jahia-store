@@ -143,25 +143,45 @@ describe('Integrity of the archives of a git-backed module', () => {
             .its('data.jcr.nodeByPath').should('not.exist');
     });
 
-    it('a version that changes its archive after its validation leaves the public until it is validated again', () => {
+    it('a version that changes its archive after its validation is rejected, until it states the checked archive again', () => {
         cy.login();
         repository.publish(storeFiles(checkedModuleWithAnotherArchive), 'replace the archive of 1.0.0');
         cy.login(developer.username, developer.password);
         ModulePage.visit(siteKey, checkedModule.name).refreshFromGit();
         cy.login();
+        // The archive of a version never changes: the version is rejected, and the store keeps the archive it checked.
+        validationOf(siteKey, checkedModule.name, '1.0.0').should(record => {
+            expect(record.status).to.equal('rejected');
+            expect(record.reason).to.contain('The archive of a version cannot change');
+            expect(record.reason).to.contain(firstSha256).and.to.contain(secondSha256);
+        });
         integrityOf('1.0.0').should(v => {
             expect(v.integrity.status).to.equal('approved');
-            expect(v.integrity.comments.join(' ')).to.contain(secondSha256);
-            expect(v.status).to.equal('review');
+            expect(v.integrity.comments.join(' ')).to.contain(firstSha256);
         });
         cy.logout();
         ModulePage.visit(siteKey, checkedModule.name).expectNoVersions();
         Catalogue.of(siteKey).expectVersions(checkedModule.name, []);
+
+        // An approval of the version does not bring it back while it states the other archive.
+        cy.login(developer.username, developer.password);
+        ModulePage.visit(siteKey, checkedModule.name).refreshFromGit();
         cy.login();
-        approveVersion(siteKey, checkedModule.name, '1.0.0');
+        validationOf(siteKey, checkedModule.name, '1.0.0').its('status').should('eq', 'rejected');
+
+        // The repository states the checked archive again: the checks of the archive are kept, the version waits for its approval.
+        repository.publish(storeFiles(checkedModule), 'restore the archive of 1.0.0');
+        cy.login(developer.username, developer.password);
+        ModulePage.visit(siteKey, checkedModule.name).refreshFromGit();
+        cy.login();
+        validationOf(siteKey, checkedModule.name, '1.0.0').should(record => {
+            expect(record.status).to.equal('review');
+            expect(record.checks.find(check => check.key === 'integrity').status).to.equal('approved');
+        });
+        answerCheck({siteKey, moduleName: checkedModule.name, version: '1.0.0', check: 'version', answer: 'approved: the archive is the checked one'});
         cy.logout();
         ModulePage.visit(siteKey, checkedModule.name).expectDownloadOf('1.0.0', proxyUrl(siteKey, checkedModule, '1.0.0'));
-        cy.request(proxyUrl(siteKey, checkedModule, '1.0.0')).its('body').should('eq', secondArchive);
+        cy.request(proxyUrl(siteKey, checkedModule, '1.0.0')).its('body').should('eq', firstArchive);
     });
 
     it('a refresh that changes nothing keeps the validation; a change that keeps the archive asks for the approval of the version only', () => {
@@ -172,8 +192,8 @@ describe('Integrity of the archives of a git-backed module', () => {
 
         // Same archive, same SHA-256: only the notes of the version change.
         repository.publish(storeFiles({
-            ...checkedModuleWithAnotherArchive,
-            versions: checkedModuleWithAnotherArchive.versions.map(v => (v.number === '1.0.0' ? {...v, notes: 'Notes written again.'} : v))
+            ...checkedModule,
+            versions: checkedModule.versions.map(v => (v.number === '1.0.0' ? {...v, notes: 'Notes written again.'} : v))
         }), 'rewrite the notes of 1.0.0');
         cy.login(developer.username, developer.password);
         ModulePage.visit(siteKey, checkedModule.name).refreshFromGit();

@@ -40,10 +40,14 @@ public final class Companies {
     static final String P_GROUP_IDS = "groupIds";
     static final String P_GROUPS = "groups";
     static final String P_GIT_URL_PREFIXES = "gitUrlPrefixes";
-    /** The role a group of a company holds on the node of the company. */
-    static final String ROLE = "reader";
-    /** The role a group of a company holds on the folder of the company, which holds the data of its modules. */
-    static final String FOLDER_ROLE = "editor";
+    /**
+     * The role a group of a company holds on the node of the company and on its folder: its
+     * members read and write the data of the modules, and hold {@link #PERMISSION_MANAGE}.
+     */
+    public static final String ROLE = "store-module-manager";
+    static final String FOLDER_ROLE = ROLE;
+    /** The permission to register a git repository for a company, and to refresh its modules. */
+    public static final String PERMISSION_MANAGE = "jahiaForgeManageGitModule";
     static final String MODULES_FOLDER_TYPE = "jnt:forgeGitCopyFolder";
     static final String MODULE_DATA_TYPE = "jnt:forgeGitCopy";
     private static final String GROUP_PREFIX = "g:";
@@ -154,11 +158,51 @@ public final class Companies {
             }
         }
         for (String group : cleanGroups) {
+            // The role replaces whatever the group held here before, such as the roles of an earlier version.
+            node.revokeRolesForPrincipal(GROUP_PREFIX + group);
+            modules.revokeRolesForPrincipal(GROUP_PREFIX + group);
             node.grantRoles(GROUP_PREFIX + group, Collections.singleton(ROLE));
             modules.grantRoles(GROUP_PREFIX + group, Collections.singleton(FOLDER_ROLE));
         }
         session.save();
         return read(node);
+    }
+
+    /**
+     * Write a company to the live workspace as it is in the default one, with its groups on its
+     * node and on its folder: the pages of the store run in live, and the registration of a git
+     * repository is an action on the node of the company. Nothing is written for a site live lacks.
+     */
+    public static void mirror(String siteKey, Company company) throws RepositoryException {
+        JCRTemplate.getInstance().doExecuteWithSystemSession(null, Constants.LIVE_WORKSPACE, live -> {
+            if (!live.nodeExists(sitePath(siteKey))) {
+                return null;
+            }
+            JCRNodeWrapper site = live.getNode(sitePath(siteKey));
+            JCRNodeWrapper folder = site.hasNode(FOLDER) ? site.getNode(FOLDER) : site.addNode(FOLDER, FOLDER_TYPE);
+            JCRNodeWrapper node = folder.hasNode(company.getId()) ? folder.getNode(company.getId()) : folder.addNode(company.getId(), TYPE);
+            Set<String> before = new HashSet<>(values(node, P_GROUPS));
+            node.setProperty(P_NAME, company.getName());
+            node.setProperty(P_GROUP_IDS, company.getGroupIds().toArray(new String[0]));
+            node.setProperty(P_GROUPS, company.getGroups().toArray(new String[0]));
+            node.setProperty(P_GIT_URL_PREFIXES, company.getGitUrlPrefixes().toArray(new String[0]));
+            JCRNodeWrapper modules = node.hasNode(JcrStoreCopyStorage.COMPANY_FOLDER) ? node.getNode(JcrStoreCopyStorage.COMPANY_FOLDER)
+                    : node.addNode(JcrStoreCopyStorage.COMPANY_FOLDER, MODULES_FOLDER_TYPE);
+            for (String group : before) {
+                if (!company.getGroups().contains(group)) {
+                    node.revokeRolesForPrincipal(GROUP_PREFIX + group);
+                    modules.revokeRolesForPrincipal(GROUP_PREFIX + group);
+                }
+            }
+            for (String group : company.getGroups()) {
+                node.revokeRolesForPrincipal(GROUP_PREFIX + group);
+                modules.revokeRolesForPrincipal(GROUP_PREFIX + group);
+                node.grantRoles(GROUP_PREFIX + group, Collections.singleton(ROLE));
+                modules.grantRoles(GROUP_PREFIX + group, Collections.singleton(FOLDER_ROLE));
+            }
+            live.save();
+            return null;
+        });
     }
 
     /** Remove a company. Saves the session. False when the store has no such company. */
@@ -312,6 +356,45 @@ public final class Companies {
         return chosen;
     }
 
+    /**
+     * Where the data of a git repository goes when a user registers it on the node of a company:
+     * that company, for the group the user chose among the ones of the company they belong to,
+     * or for their first one. A user who manages the store registers for any company.
+     *
+     * @throws IllegalArgumentException when the store refuses the registration, with the reason
+     */
+    public static Membership placementIn(String siteKey, String username, String companyId, String group, String url)
+            throws RepositoryException {
+        Company company = null;
+        for (Company candidate : JCRTemplate.getInstance().doExecuteWithSystemSession(session -> list(session, siteKey))) {
+            if (candidate.getId().equals(companyId)) {
+                company = candidate;
+            }
+        }
+        if (company == null) {
+            throw new IllegalArgumentException("The store has no company " + companyId + ".");
+        }
+        Membership chosen = null;
+        for (Membership membership : memberships(siteKey, username)) {
+            if (membership.getCompany().getId().equals(companyId)
+                    && (chosen == null || membership.getGroup().equals(StringUtils.trimToNull(group)))) {
+                chosen = membership;
+            }
+        }
+        if (StringUtils.isNotBlank(group) && (chosen == null || !chosen.getGroup().equals(group.trim()))) {
+            throw new IllegalArgumentException("The user " + username + " belongs to no group " + group.trim() + " of the company "
+                    + company.getName() + ".");
+        }
+        boolean bound = companiesBinding(siteKey, username) != null;
+        if (chosen == null && bound) {
+            throw new IllegalArgumentException("The user " + username + " does not belong to the company " + company.getName() + ".");
+        }
+        if (bound && !company.allowsGitUrl(url)) {
+            throw new IllegalArgumentException("The company " + company.getName() + " does not allow the repository " + url + ".");
+        }
+        return chosen != null ? chosen : new Membership(null, company);
+    }
+
     private static JCRUserNode userOf(String siteKey, String username) {
         if (username == null) {
             return null;
@@ -321,24 +404,30 @@ public final class Companies {
     }
 
     /**
-     * Why the store refuses the group id of a module a user brings, or null when it accepts it.
-     * A store with no company refuses nothing, and neither does a user who manages the store.
-     * Any other user brings the group ids of the companies they belong to, and no other.
+     * Why the store refuses the group id that a git-backed module states, or null when it accepts
+     * it: the company whose folder holds the data of the module allows the group id, or no
+     * company holds that data. The rule is on the module, whoever asks for its validation.
      */
-    public static String groupIdRefusal(String siteKey, String username, String groupId) throws RepositoryException {
-        List<Company> mine = companiesBinding(siteKey, username);
-        if (mine == null) {
-            return null;
-        }
-        for (Company company : mine) {
-            if (company.allowsGroupId(groupId)) {
+    public static String groupIdRefusal(String siteKey, String moduleName, String groupId) throws RepositoryException {
+        return JCRTemplate.getInstance().doExecuteWithSystemSession(session -> {
+            String companyId = JcrStoreCopyStorage.companyOf(session, siteKey, moduleName);
+            if (companyId == null) {
                 return null;
             }
-        }
-        return refusal(mine, username, "the group id " + groupId);
+            for (Company company : list(session, siteKey)) {
+                if (company.getId().equals(companyId) && !company.allowsGroupId(groupId)) {
+                    return "The company " + company.getName() + " does not allow the group id " + groupId + ".";
+                }
+            }
+            return null;
+        });
     }
 
-    /** Why the store refuses the git URL a user registers, or null when it accepts it, by the rule of {@link #groupIdRefusal}. */
+    /**
+     * Why the store refuses the git URL a user registers, or null when it accepts it. A store
+     * with no company refuses nothing, and neither does a user who manages the store. Any other
+     * user registers under the prefixes of the companies they belong to, and nowhere else.
+     */
     public static String gitUrlRefusal(String siteKey, String username, String url) throws RepositoryException {
         List<Company> mine = companiesBinding(siteKey, username);
         if (mine == null) {

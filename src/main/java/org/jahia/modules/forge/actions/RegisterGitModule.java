@@ -23,6 +23,8 @@
  */
 package org.jahia.modules.forge.actions;
 
+import javax.jcr.AccessDeniedException;
+import org.apache.jackrabbit.core.fs.FileSystem;
 import org.jahia.modules.forge.company.Companies;
 import java.io.IOException;
 import java.util.List;
@@ -67,6 +69,7 @@ public class RegisterGitModule extends Action {
     static final String PARAM_BRANCH = "branch";
     static final String PARAM_COMPANY_GROUP = "companyGroup";
     static final String MODULES_REPOSITORY = "modules-repository";
+    static final String COMPANY_TYPE = "jnt:forgeCompany";
 
     private static final Logger LOGGER = LoggerFactory.getLogger(RegisterGitModule.class);
     private static final String ERR_WRONG_TARGET = "forge.gitModule.error.wrong.target";
@@ -84,7 +87,7 @@ public class RegisterGitModule extends Action {
     public void activate() {
         setName("registerGitModule");
         setRequireAuthenticatedUser(true);
-        setRequiredPermission("jahiaForgeUploadModule");
+        // The permission depends on the target, and is checked on it below.
         setRequiredMethods("POST");
     }
 
@@ -92,9 +95,17 @@ public class RegisterGitModule extends Action {
     public ActionResult doExecute(HttpServletRequest request, RenderContext renderContext, Resource resource,
                                   JCRSessionWrapper session, Map<String, List<String>> parameters, URLResolver urlResolver)
             throws Exception {
+        // A member of a company registers on the node of the company, which takes the data of the
+        // module; a user of no company registers on the modules repository (docs/companies.md).
         final JCRNodeWrapper target = resource.getNode();
-        if (!MODULES_REPOSITORY.equals(target.getName()) || !target.isNodeType("jnt:contentFolder")) {
+        final boolean onCompany = target.isNodeType(COMPANY_TYPE);
+        if (!onCompany && (!MODULES_REPOSITORY.equals(target.getName()) || !target.isNodeType("jnt:contentFolder"))) {
             return GitModuleActions.error(session, ERR_WRONG_TARGET);
+        }
+        // On a company: the role its groups hold there, or the management of the store.
+        final String permission = onCompany ? Companies.PERMISSION_MANAGE : RefreshGitModule.PERMISSION_UPLOAD;
+        if (!target.hasPermission(permission) && !(onCompany && RefreshGitModule.managesStore(renderContext))) {
+            throw new AccessDeniedException(permission);
         }
         final String url;
         try {
@@ -113,8 +124,15 @@ public class RegisterGitModule extends Action {
         // The company of the group the user registers the module for takes its data (docs/companies.md).
         final Companies.Membership placement;
         try {
-            placement = Companies.placement(renderContext.getSite().getSiteKey(), session.getUser().getUsername(),
-                    getParameter(parameters, PARAM_COMPANY_GROUP), url);
+            final String siteKey = renderContext.getSite().getSiteKey();
+            final String user = session.getUser().getUsername();
+            if (onCompany) {
+                placement = Companies.placementIn(siteKey, user, target.getName(), getParameter(parameters, PARAM_COMPANY_GROUP), url);
+            } else if (!Companies.memberships(siteKey, user).isEmpty()) {
+                throw new IllegalArgumentException("A member of a company registers a repository on the node of the company.");
+            } else {
+                placement = Companies.placement(siteKey, user, null, url);
+            }
         } catch (IllegalArgumentException e) {
             return GitModuleActions.errorWithReason(session, ERR_REPOSITORY, e.getMessage());
         }
@@ -130,7 +148,9 @@ public class RegisterGitModule extends Action {
         final GitModule module = fetched.getModule();
         final String name = module.getManifest().getName();
         final String username = session.getUser().getUsername();
-        final String repositoryPath = target.getPath();
+        final String repositoryPath = onCompany
+                ? renderContext.getSite().getPath() + FileSystem.SEPARATOR + "contents" + FileSystem.SEPARATOR + MODULES_REPOSITORY
+                : target.getPath();
 
         final boolean created = JCRTemplate.getInstance().doExecuteWithSystemSession(systemSession -> {
             JCRNodeWrapper repository = systemSession.getNode(repositoryPath);

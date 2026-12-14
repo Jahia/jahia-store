@@ -127,11 +127,11 @@
     },
     "groupIds": {
       "label": "Group ids",
-      "helper": "The Maven group ids a member may upload modules of. A group id also allows the ones under it. A module uploaded with another group id is invalidated."
+      "helper": "The Maven group ids a member may register git modules of. A group id also allows the ones under it. The versions of a git module that states another group id are invalidated."
     },
     "groups": {
       "label": "Groups",
-      "helper": "The Jahia groups whose members belong to the company. Each group gets access to the node of the company.",
+      "helper": "The Jahia groups whose members belong to the company. Each group gets the role \"module manager\" on the company: its members register git repositories for it and refresh its modules.",
       "placeholder": "Search a group of Jahia",
       "search": "Search",
       "none": "No group found."

@@ -23,6 +23,10 @@
  */
 package org.jahia.modules.forge.actions;
 
+import javax.jcr.RepositoryException;
+import org.jahia.modules.forge.git.GitStoreProviderFactory;
+import org.jahia.modules.forge.company.Companies;
+import org.jahia.modules.forge.validation.ModuleArtifact;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
@@ -92,33 +96,26 @@ public class RefreshGitModule extends Action {
     public ActionResult doExecute(HttpServletRequest request, RenderContext renderContext, Resource resource,
                                   JCRSessionWrapper session, Map<String, List<String>> parameters, URLResolver urlResolver)
             throws Exception {
-        final JCRNodeWrapper module = resource.getNode();
+        // On the node of a module, the store reads its repository again. On the node of a version,
+        // it also validates that version again in full, which downloads its archive again.
+        final JCRNodeWrapper target = resource.getNode();
+        final boolean onVersion = target.isNodeType("jnt:forgeModuleVersion");
+        final JCRNodeWrapper module = onVersion ? target.getParent() : target;
+        final String version = onVersion && target.hasProperty("versionNumber") ? target.getProperty("versionNumber").getString() : null;
         if (!module.isNodeType("jnt:forgeModule") || module.getProvider().isDefault()) {
             return GitModuleActions.error(session, ERR_NOT_GIT);
         }
-        final JCRNodeWrapper repository = module.getParent();
-        if (!repository.hasPermission(PERMISSION_UPLOAD)) {
-            throw new javax.jcr.AccessDeniedException(PERMISSION_UPLOAD);
-        }
         final String name = module.getName();
         final String username = session.getUser().getUsername();
-        final boolean admin = managesStore(renderContext);
-        final String repositoryPath = repository.getPath();
-
-        // The mount point lives under /mounts, which the developer cannot read: resolve it as system.
-        final Registration registration = JCRTemplate.getInstance().doExecuteWithSystemSession(systemSession -> {
-            JCRNodeWrapper mount = GitModuleRegistrations.mountOf(systemSession, systemSession.getNode(repositoryPath), name);
-            return mount == null ? null
-                    : new Registration(GitModuleRegistrations.registeredBy(mount), GitModuleRegistrations.dataSourceOf(mount));
-        });
-        if (registration == null || registration.dataSource == null) {
-            return GitModuleActions.error(session, ERR_NOT_GIT);
-        }
-        if (!admin && !username.equals(registration.registeredBy)) {
-            LOGGER.warn("RefreshGitModule: {} is not the developer who registered {} ({})", username, name, registration.registeredBy);
+        final GitStoreDataSource dataSource;
+        try {
+            dataSource = managedDataSource(renderContext, session, module);
+        } catch (NotOwnerException e) {
             return GitModuleActions.error(session, ERR_NOT_OWNER);
         }
-        final GitStoreDataSource dataSource = registration.dataSource;
+        if (dataSource == null) {
+            return GitModuleActions.error(session, ERR_NOT_GIT);
+        }
 
         final GitModule reading;
         try {
@@ -128,21 +125,70 @@ public class RefreshGitModule extends Action {
             return GitModuleActions.errorWithReason(session, ERR_REFRESH, e.getMessage());
         }
         // A version new to the store goes through the validation before it reaches the public.
-        validationService.requestMissing(GitModuleRegistrations.artifactsOf(renderContext.getSite().getSiteKey(), reading), username);
+        final List<ModuleArtifact> artifacts = GitModuleRegistrations.artifactsOf(renderContext.getSite().getSiteKey(), reading);
+        for (ModuleArtifact artifact : artifacts) {
+            if (artifact.getVersion().equals(version)) {
+                validationService.request(artifact, username);
+            }
+        }
+        validationService.requestMissing(artifacts, username);
         CacheHelper.flushOutputCachesForPath(renderContext.getSite().getPath(), true);
         LOGGER.info("RefreshGitModule: {} refreshed the git-backed module {}: {} versions", username, name, reading.getVersions().size());
         return new ActionResult(HttpServletResponse.SC_OK, null,
                 new JSONObject().put("module", name).put("versions", reading.getVersions().size()));
     }
 
+    /** Thrown when the caller is none of those who manage a git-backed module. */
+    static final class NotOwnerException extends Exception {
+        private static final long serialVersionUID = 1L;
+    }
+
+    /**
+     * The data source of a git-backed module, for a caller who manages it: the developer who
+     * registered it with {@code jahiaForgeUploadModule}, who holds the role of its company, or who
+     * manages the store. Null when the module has no mounted registration.
+     */
+    static GitStoreDataSource managedDataSource(RenderContext renderContext, JCRSessionWrapper session, JCRNodeWrapper module)
+            throws RepositoryException, NotOwnerException {
+        final JCRNodeWrapper repository = module.getParent();
+        final String name = module.getName();
+        final String username = session.getUser().getUsername();
+        final String repositoryPath = repository.getPath();
+        // The mount point lives under /mounts, which the developer cannot read: resolve it as system.
+        final Registration registration = JCRTemplate.getInstance().doExecuteWithSystemSession(systemSession -> {
+            JCRNodeWrapper mount = GitModuleRegistrations.mountOf(systemSession, systemSession.getNode(repositoryPath), name);
+            return mount == null ? null
+                    : new Registration(GitModuleRegistrations.registeredBy(mount), GitModuleRegistrations.dataSourceOf(mount),
+                    mount.hasProperty(GitStoreProviderFactory.P_COMPANY) ? mount.getProperty(GitStoreProviderFactory.P_COMPANY).getString() : null);
+        });
+        if (registration == null || registration.dataSource == null) {
+            return null;
+        }
+        // Who holds the role of the company on its node manages the modules of the company.
+        final String companyPath = registration.company == null ? null
+                : renderContext.getSite().getPath() + "/" + Companies.FOLDER + "/" + registration.company;
+        final boolean managesCompany = companyPath != null && session.nodeExists(companyPath)
+                && session.getNode(companyPath).hasPermission(Companies.PERMISSION_MANAGE);
+        if (!managesCompany && !repository.hasPermission(PERMISSION_UPLOAD)) {
+            throw new javax.jcr.AccessDeniedException(PERMISSION_UPLOAD);
+        }
+        if (!managesStore(renderContext) && !managesCompany && !username.equals(registration.registeredBy)) {
+            LOGGER.warn("{} is not the developer who registered {} ({})", username, name, registration.registeredBy);
+            throw new NotOwnerException();
+        }
+        return registration.dataSource;
+    }
+
     /** What the system session reads of the mount point: who registered it, and its data source once mounted. */
     private static final class Registration {
         private final String registeredBy;
         private final GitStoreDataSource dataSource;
+        private final String company;
 
-        private Registration(String registeredBy, GitStoreDataSource dataSource) {
+        private Registration(String registeredBy, GitStoreDataSource dataSource, String company) {
             this.registeredBy = registeredBy;
             this.dataSource = dataSource;
+            this.company = company;
         }
     }
 }

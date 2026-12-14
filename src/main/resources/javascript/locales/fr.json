@@ -127,11 +127,11 @@
     },
     "groupIds": {
       "label": "Group ids",
-      "helper": "Les group ids Maven dont un membre peut téléverser des modules. Un group id autorise aussi ceux qu'il contient. Un module téléversé avec un autre group id est invalidé."
+      "helper": "Les group ids Maven dont un membre peut enregistrer des modules git. Un group id autorise aussi ceux qu'il contient. Les versions d'un module git qui déclare un autre group id sont invalidées."
     },
     "groups": {
       "label": "Groupes",
-      "helper": "Les groupes Jahia dont les membres appartiennent à la société. Chaque groupe reçoit l'accès au nœud de la société.",
+      "helper": "Les groupes Jahia dont les membres appartiennent à la société. Chaque groupe reçoit le rôle « module manager » sur la société : ses membres enregistrent des dépôts git pour elle et actualisent ses modules.",
       "placeholder": "Rechercher un groupe Jahia",
       "search": "Rechercher",
       "none": "Aucun groupe trouvé."

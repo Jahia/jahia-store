@@ -4,6 +4,7 @@ import {addUserToGroup, createGroup, createSite, createUser, deleteSite, deleteU
 import {GitModule, GitRepositoryInJahia, gitModulesOf, storeBranchSetting, storeFiles, unregisterGitModule} from '../support/gitStore';
 import {MyModulesPage} from '../page-object/MyModulesPage';
 import {ModulePage} from '../page-object/ModulePage';
+import {ValidationDashboardPage} from '../page-object/ValidationDashboardPage';
 
 /**
  * The companies of a store (docs/companies.md): an administrator of the store settings names a
@@ -73,6 +74,10 @@ describe('The companies of a store', () => {
         versions: [{number: '1.0.0', artifact: 'https://downloads.example.com/cy-company-module-1.0.0.jar', date: '2026-01-15', notes: 'First release.'}]
     };
 
+    /** A module of a repository the company reads from, which states a group id the company does not allow. */
+    const foreignGitModule: GitModule = {...gitModule, name: 'cy-foreign-module', groupId: 'com.elsewhere.modules', title: 'Cypress Foreign Module'};
+    const foreignRepository = new GitRepositoryInJahia(siteKey, 'cy-foreign-module');
+
     /** A module of the member with one version, as an upload leaves it, with the group id given. */
     const uploadedModule = (name: string, groupId: string) => {
         cy.apollo({mutation: createForgeModule, variables: {parentPath: repo, name, title: name}});
@@ -96,13 +101,6 @@ describe('The companies of a store', () => {
         cy.get(`[data-company-form] [data-company-value="${value}"]`).should('exist');
     };
 
-    const record = (name: string) =>
-        getNodeByPath(`/sites/${siteKey}/contents/validations/${name}/1.0.0`, ['status', 'reason'], 'en', [], 'EDIT', {errorPolicy: 'all', fetchPolicy: 'no-cache'})
-            .then(result => {
-                const props: {name: string; value: string}[] = result.data.jcr.nodeByPath.properties;
-                return Object.fromEntries(props.map(p => [p.name, p.value]));
-            });
-
     before(function () {
         cy.request({url: islandBundle, failOnStatusCode: false}).then(res => {
             if (res.status !== 200) {
@@ -112,6 +110,7 @@ describe('The companies of a store', () => {
         });
         cy.login();
         unregisterGitModule(siteKey, gitModule.name);
+        unregisterGitModule(siteKey, foreignGitModule.name);
         storeBranchSetting.read().then(branch => {
             storeBranchBefore = branch;
         });
@@ -125,8 +124,10 @@ describe('The companies of a store', () => {
         createSite(siteKey, {languages: 'en', templateSet: 'jahia-store-template', serverName: 'companies.local', locale: 'en'});
         for (const user of [member, outsider]) {
             createUser(user.username, user.password, []);
-            grantRoles(`/sites/${siteKey}`, ['store-developer'], user.username, 'USER');
         }
+
+        // The member holds no role of the store: the role of the company is all they need for its git modules.
+        grantRoles(`/sites/${siteKey}`, ['store-developer'], outsider.username, 'USER');
 
         createGroup(group, false, siteKey);
         addUserToGroup(member.username, group, siteKey);
@@ -134,11 +135,13 @@ describe('The companies of a store', () => {
         uploadedModule('foreign-module', 'com.elsewhere.modules');
         publishAndWaitJobEnding(`/sites/${siteKey}`, ['en']);
         repository.publish(storeFiles(gitModule));
+        foreignRepository.publish(storeFiles(foreignGitModule));
     });
 
     after(() => {
         cy.login();
         unregisterGitModule(siteKey, gitModule.name);
+        unregisterGitModule(siteKey, foreignGitModule.name);
         deleteSite(siteKey);
         deleteUser(member.username);
         deleteUser(outsider.username);
@@ -175,15 +178,18 @@ describe('The companies of a store', () => {
             expect(node.primaryNodeType.name).to.eq('jnt:forgeCompany');
             const direct = node.acl.aclEntries.filter((e: {inherited: boolean}) => !e.inherited);
             expect(direct.map((e: {principal: {name: string}; role: {name: string}; aclEntryType: string}) => `${e.aclEntryType} ${e.role.name} ${e.principal.name}`))
-                .to.deep.eq([`GRANT reader ${group}`]);
+                .to.deep.eq([`GRANT store-module-manager ${group}`]);
         });
-        // The folder of the company, which holds the data of its modules: its group edits it.
+        // The live workspace holds the company too: the pages of the store act on its node there.
+        getNodeByPath(`/sites/${siteKey}/companies/cypress-company`, ['companyName'], 'en', [], 'LIVE', {fetchPolicy: 'no-cache'})
+            .its('data.jcr.nodeByPath.properties.0.value').should('eq', 'Cypress Company');
+        // The folder of the company, which holds the data of its modules: its group holds the same role there.
         cy.apollo({query: aclQuery, variables: {path: `/sites/${siteKey}/companies/cypress-company/modules`}, fetchPolicy: 'no-cache'}).then(result => {
             const node = result.data.jcr.nodeByPath;
             expect(node.primaryNodeType.name).to.eq('jnt:forgeGitCopyFolder');
             const direct = node.acl.aclEntries.filter((e: {inherited: boolean}) => !e.inherited);
             expect(direct.map((e: {principal: {name: string}; role: {name: string}; aclEntryType: string}) => `${e.aclEntryType} ${e.role.name} ${e.principal.name}`))
-                .to.deep.eq([`GRANT editor ${group}`]);
+                .to.deep.eq([`GRANT store-module-manager ${group}`]);
         });
     });
 
@@ -205,19 +211,13 @@ describe('The companies of a store', () => {
             });
     });
 
-    it('a member brings a group id of the company, and a version of another group id is invalidated', () => {
+    it('the group ids of a company do not bind an uploaded module', () => {
         const asMember = () => cy.apolloClient(member, {log: false, setCurrentApolloClient: false});
-        asMember()
-            .apollo({mutation: requestValidation, variables: {siteKey, moduleName: 'allowed-module', version: '1.0.0'}})
-            .its('data.forge.requestValidation.status').should('not.eq', 'rejected');
-        asMember()
-            .apollo({mutation: requestValidation, variables: {siteKey, moduleName: 'foreign-module', version: '1.0.0'}})
-            .its('data.forge.requestValidation.status').should('eq', 'rejected');
-        cy.login();
-        record('foreign-module').should(props => {
-            expect(props.status).to.eq('rejected');
-            expect(props.reason).to.contain('The company Cypress Company does not allow the group id com.elsewhere.modules');
-        });
+        for (const moduleName of ['allowed-module', 'foreign-module']) {
+            asMember()
+                .apollo({mutation: requestValidation, variables: {siteKey, moduleName, version: '1.0.0'}})
+                .its('data.forge.requestValidation.status').should('not.eq', 'rejected');
+        }
     });
 
     it('a user of no company registers no repository, and a member registers one under a prefix of the company only', () => {
@@ -227,12 +227,14 @@ describe('The companies of a store', () => {
 
         cy.login(member.username, member.password);
         MyModulesPage.visit(siteKey).registerRepositoryRefused('https://git.elsewhere.example/cy-company-module.git', 'The company Cypress Company does not allow the repository');
-        // The form lists the groups of the member that a company names, and the one chosen names the folder.
+        // The member has one group that a company names: the form shows the company, and no choice.
         MyModulesPage.visit(siteKey);
-        cy.get('[data-git-register-ready="true"] select[name="companyGroup"]', {timeout: 20000})
-            .should('have.value', group)
-            .find('option').should('have.length', 1).and('contain.text', 'Cypress Company');
+        cy.get('[data-git-register-ready="true"] [data-git-company="cypress-company"]', {timeout: 20000}).should('contain.text', 'Cypress Company');
+        cy.get('[data-git-register-ready="true"] select[name="companyGroup"]').should('not.exist');
+        // The registration is an action on the node of the company.
+        cy.intercept('POST', '**/companies/cypress-company.registerGitModule.do').as('registerOnCompany');
         MyModulesPage.visit(siteKey).registerRepository(repository.url());
+        cy.get('@registerOnCompany').its('response.statusCode').should('eq', 200);
         cy.login();
         gitModulesOf(siteKey).should(modules => {
             const registered = (modules as unknown as {name: string; company: string; companyGroup: string}[]).find(m => m.name === gitModule.name);
@@ -257,6 +259,40 @@ describe('The companies of a store', () => {
         // version states no SHA-256, so the integrity step rejects it.
         cy.login(member.username, member.password);
         ModulePage.visit(siteKey, gitModule.name).openVersions().version('1.0.0').expectValidation('rejected');
+    });
+
+    it('the versions of a git module that states a group id the company does not allow are invalidated', () => {
+        const folder = `/sites/${siteKey}/companies/cypress-company/modules`;
+        // The module registered above states a group id of the company: no company reason on its version.
+        cy.login();
+        getNodeByPath(`${folder}/${gitModule.groupId}.${gitModule.name}/validations/1.0.0`, ['reason'], 'en', [], 'EDIT', {fetchPolicy: 'no-cache'})
+            .its('data.jcr.nodeByPath.properties').should(props => {
+                expect((props as {value: string}[]).map(p => p.value).join('')).to.not.contain('does not allow the group id');
+            });
+
+        cy.login(member.username, member.password);
+        MyModulesPage.visit(siteKey).registerRepository(foreignRepository.url());
+        cy.login();
+        getNodeByPath(`${folder}/${foreignGitModule.groupId}.${foreignGitModule.name}/validations/1.0.0`, ['status', 'reason'], 'en', [], 'EDIT', {fetchPolicy: 'no-cache'})
+            .its('data.jcr.nodeByPath.properties').should(props => {
+                const values = Object.fromEntries((props as {name: string; value: string}[]).map(p => [p.name, p.value]));
+                expect(values.status).to.eq('rejected');
+                expect(values.reason).to.contain('The company Cypress Company does not allow the group id com.elsewhere.modules');
+            });
+        unregisterGitModule(siteKey, foreignGitModule.name);
+    });
+
+    it('the refresh of a version is an action on the node of the version', () => {
+        cy.login();
+        cy.intercept('POST', '**/*.refreshGitModule.do').as('refreshVersion');
+        ValidationDashboardPage.visit(siteKey).record(gitModule.name, '1.0.0').refresh();
+        cy.get('@refreshVersion').then(interception => {
+            const call = interception as unknown as {request: {url: string}; response: {statusCode: number; body: {module?: string; error?: string}}};
+            expect(call.request.url).to.match(new RegExp(`/modules-repository/${gitModule.name}/[^/]*1[.-]0[.-]0[^/]*\\.refreshGitModule\\.do$`));
+            expect(call.response.statusCode).to.eq(200);
+            expect(call.response.body.error, 'the action answers no error').to.be.undefined;
+            expect(call.response.body.module).to.eq(gitModule.name);
+        });
     });
 
     it('a company whose folder holds the data of a module is not removed', () => {

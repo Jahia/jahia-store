@@ -50,8 +50,11 @@ public final class CompanyExtension {
     public static GqlCompany save(String siteKey, String id, String name, List<String> groupIds, List<String> groups,
                                   List<String> gitUrlPrefixes) {
         try {
-            return ForgeSiteAccess.executeAsSystemForSite(siteKey, PERMISSION, FAILURE, session ->
-                    new GqlCompany(Companies.save(session, siteKey, id, name, groupIds, groups, gitUrlPrefixes)));
+            return ForgeSiteAccess.executeAsSystemForSite(siteKey, PERMISSION, FAILURE, session -> {
+                Company company = Companies.save(session, siteKey, id, name, groupIds, groups, gitUrlPrefixes);
+                Companies.mirror(siteKey, company);
+                return new GqlCompany(company);
+            });
         } catch (IllegalArgumentException e) {
             // A refusal the caller reads: the reason reaches the page, which a plain runtime exception does not.
             throw new DataFetchingException(e.getMessage());

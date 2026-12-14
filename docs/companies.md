@@ -9,7 +9,7 @@ Companies**.
 | Field | Meaning |
 | --- | --- |
 | Name | The name of the company. |
-| Group ids | The Maven group ids a member may upload modules of. A group id also allows the ones under it: `org.example` allows `org.example.modules`. |
+| Group ids | The Maven group ids of the git-backed modules a member may register. A group id also allows the ones under it: `org.example` allows `org.example.modules`. |
 | Groups | The Jahia groups whose members belong to the company, chosen among the groups of the site and of the server. |
 | Git URL prefixes | Where a member may read git repositories from, such as `https://github.com/Jahia`. A prefix ends at a path boundary, so this one does not allow `https://github.com/JahiaOther`. |
 
@@ -17,7 +17,7 @@ Companies**.
 
 Each company is a node of type `jnt:forgeCompany` under `<site>/companies`, a node of type
 `jnt:forgeCompanies`. Its properties are `companyName`, `groupIds`, `groups` and `gitUrlPrefixes`.
-Each group of the company holds the role `reader` on the node of the company. Saving the company
+Each group of the company holds the role `store-module-manager` on the node of the company. Saving the company
 grants the role to a group that joined, and revokes it from a group that left.
 
 ## The folder of a company
@@ -28,7 +28,7 @@ per module, named `<groupId>.<module>` so the group id scopes the module: the co
 records of its versions, under `<groupId>.<module>/validations`. The store reads the records in the live
 workspace too, so that workspace holds the same path with the records only. The mount point of a
 registration stays under `/mounts`, where Jahia keeps every mount point, and holds the git address
-and the name of the company. Each group of the company holds the role `editor` on
+and the name of the company. Each group of the company holds the role `store-module-manager` on
 the folder, and saving the company keeps the folder in step with its groups.
 
 The form that registers a git repository lists the groups of the user that a company names, as
@@ -40,6 +40,32 @@ A registration records its company and its group, which `forge { gitModules }` r
 A company whose folder holds the data of a module cannot be removed: remove the module from the
 store first. An uploaded module has no company folder yet.
 
+## The role of a company
+
+The role `store-module-manager` is what a group of a company holds on the node of the company and
+on its folder. It gives the read and the write of these nodes in both workspaces, and the
+permission `jahiaForgeManageGitModule`: to register a git repository for the company, and to
+refresh its modules and their versions. It carries no permission on the ACL. A store administrator
+holds the same permission on the whole store. A user needs no other role of the store to register
+a repository for their company and to refresh it.
+
+## Where each action runs
+
+Each action runs on the node it changes, and checks the caller against that node: the permission
+`jahiaForgeManageGitModule` on the node of the company for a registration there and for the refresh
+of a module of the company, by whoever holds it; the developer who registered a module and who
+manages the store refresh it too.
+
+| Action | Node | What it does |
+| --- | --- | --- |
+| `registerGitModule` | The company, `<site>/companies/<company>` | Registers a git repository for the company: the form of a member posts there, with the group chosen. |
+| `registerGitModule` | `<site>/contents/modules-repository` | The same, for a user who belongs to no company. A member of a company is refused there. |
+| `refreshGitModule` | The module, `modules-repository/<module>` | Reads the repository again. |
+| `refreshGitModule` | A version, `modules-repository/<module>/<version>` | Reads the repository again and validates that version again in full, which downloads its archive again. |
+
+A company is written to the live workspace too, with its groups on its node and on its folder,
+because the pages of the store run there.
+
 ## The rules
 
 A store with no company sets no rule. Once a store has a company:
@@ -48,13 +74,13 @@ A store with no company sets no rule. Once a store has a company:
   `siteAdminForgeSettings` or `jahiaForgeModerateModule` on the site.
 - Any other user is bound by the companies they belong to, and a user who belongs to none brings
   nothing.
-- **Group id.** The validation of a version of an uploaded module rejects it when no company of the
-  user who requests it allows the group id of the module. The reason names the company and the
-  group id, and the version leaves the public as an invalidated version does
-  ([validation.md](validation.md)).
+- **Group id.** The rule is for a git-backed module, and it is on the module, whoever asks: the
+  validation of a version rejects it when the company whose folder holds the data of the module
+  does not allow the group id the module states in its `store.json`. The reason names the company
+  and the group id, and the version leaves the public as an invalidated version does
+  ([validation.md](validation.md)). An uploaded module answers to no company rule.
 - **Git URL.** The registration of a git repository is refused when its URL is under no prefix of
-  the company of the group the user registers it for ([git-backed-modules.md](git-backed-modules.md)). A git-backed module
-  answers to this rule only, not to the group ids.
+  the company of the group the user registers it for ([git-backed-modules.md](git-backed-modules.md)).
 
 ## API
 

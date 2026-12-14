@@ -88,7 +88,11 @@ A version reaches the public once approved, and the gate holds on every path:
   module validates the versions that were never validated, and again the ones whose fingerprint
   differs from their record. A change that keeps the `sha256` keeps the checks of the archive that
   passed and starts the `version` check again, so the version waits for a store administrator.
-  A new `sha256` starts every check again.
+  The archive of a version never changes once the store checked it: a version whose `sha256`
+  differs from the one its integrity check passed with is rejected, with a reason that names both
+  values, and the store keeps the archive it checked. The version is validated again once it
+  states the checked `sha256` again, and a new archive is released as a new version. A version
+  whose integrity check never passed may still correct its `sha256`.
 - An invalidation unpublishes a local version in both workspaces, and stops a git-backed one
   from being served as published.
 

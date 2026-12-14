@@ -86,25 +86,26 @@ public class ValidationService {
         return settings;
     }
 
+    /** How the reason starts when a version is rejected for stating another archive than the one the store checked. */
+    static final String ARCHIVE_CHANGED = "The archive of a version cannot change";
+
     /**
      * Validate a version: a new record with one check per validator, then every validator run,
-     * each failure read as a check waiting for review. Returns the record.
+     * each failure read as a check waiting for review. Returns the record. A version that states
+     * another archive than the one the store checked for it is rejected instead.
      */
     public ValidationRecord request(ModuleArtifact artifact, String requestedBy) throws RepositoryException {
-        ValidationRecord record = request(artifact, requestedBy, null);
-        String refusal = companyRefusal(artifact, requestedBy);
-        return refusal == null ? record
-                : invalidate(artifact.getSiteKey(), artifact.getModuleName(), artifact.getVersion(), refusal, requestedBy);
+        return request(artifact, requestedBy, null);
     }
 
-    /** Why the companies of the store refuse the group id of a version its requester brings, or null (docs/companies.md). */
-    private static String companyRefusal(ModuleArtifact artifact, String requestedBy) {
-        // A git-backed module answers to the git URL prefixes of the companies, at its registration.
-        if (artifact.getGroupId() == null || artifact.isExternal()) {
+    /** Why the company of a git-backed module refuses the group id the module states, or null (docs/companies.md). */
+    private static String companyRefusal(ModuleArtifact artifact) {
+        // The rule is for a git-backed module: an uploaded module has no company yet.
+        if (artifact.getGroupId() == null || !artifact.isExternal()) {
             return null;
         }
         try {
-            return Companies.groupIdRefusal(artifact.getSiteKey(), requestedBy, artifact.getGroupId());
+            return Companies.groupIdRefusal(artifact.getSiteKey(), artifact.getModuleName(), artifact.getGroupId());
         } catch (RepositoryException | RuntimeException e) {
             LOGGER.warn("The companies of {} could not be read for {} {}: {}", artifact.getSiteKey(), artifact.getModuleName(),
                     artifact.getVersion(), e.getMessage());
@@ -119,6 +120,13 @@ public class ValidationService {
      * @param previous the record whose checks of the archive are kept, or null to run every check
      */
     private ValidationRecord request(ModuleArtifact artifact, String requestedBy, ValidationRecord previous) throws RepositoryException {
+        // The archive of a version never changes once the store checked it: the version is rejected.
+        ValidationRecord existing = read(artifact.getSiteKey(), artifact.getModuleName(), artifact.getVersion());
+        if (changesArchive(existing, artifact)) {
+            return invalidate(artifact.getSiteKey(), artifact.getModuleName(), artifact.getVersion(),
+                    ARCHIVE_CHANGED + ": the store checked the archive of SHA-256 " + existing.getSha256() + ", and the version now states "
+                            + StringUtils.defaultIfBlank(artifact.getSha256(), "none") + ". Release the new archive as a new version.", requestedBy);
+        }
         List<ModuleValidator> checks = getValidators();
         Map<String, ValidationResult> results = new LinkedHashMap<>();
         for (ModuleValidator validator : checks) {
@@ -141,6 +149,11 @@ public class ValidationService {
         remember(record);
         flush(artifact.getSiteKey());
         LOGGER.info("Validation of {} {} requested by {}: {}", artifact.getModuleName(), artifact.getVersion(), requestedBy, record.getStatus());
+        // Every validation of a version passes here, the one a refresh starts included.
+        String refusal = companyRefusal(artifact);
+        if (refusal != null) {
+            return invalidate(artifact.getSiteKey(), artifact.getModuleName(), artifact.getVersion(), refusal, requestedBy);
+        }
         return record;
     }
 
@@ -154,14 +167,33 @@ public class ValidationService {
         for (ModuleArtifact artifact : artifacts) {
             try {
                 ValidationRecord record = read(artifact.getSiteKey(), artifact.getModuleName(), artifact.getVersion());
-                if (record == null || !StringUtils.defaultString(record.getFingerprint()).equals(StringUtils.defaultString(artifact.getFingerprint()))) {
-                    boolean sameArchive = record != null && artifact.getSha256() != null && artifact.getSha256().equals(record.getSha256());
+                boolean sameArchive = record != null && artifact.getSha256() != null && artifact.getSha256().equals(record.getSha256());
+                // A version rejected for another archive is validated again once it states the checked archive again.
+                boolean restored = sameArchive && StringUtils.startsWith(record.getReason(), ARCHIVE_CHANGED);
+                if (record == null || restored
+                        || !StringUtils.defaultString(record.getFingerprint()).equals(StringUtils.defaultString(artifact.getFingerprint()))) {
                     request(artifact, requestedBy, sameArchive ? record : null);
                 }
             } catch (RepositoryException e) {
                 LOGGER.warn("Cannot validate {} {}: {}", artifact.getModuleName(), artifact.getVersion(), e.getMessage());
             }
         }
+    }
+
+    /**
+     * True when a version states another SHA-256 than the one of the archive the store checked for
+     * it: its integrity check passed with the SHA-256 of the record.
+     */
+    static boolean changesArchive(ValidationRecord record, ModuleArtifact artifact) {
+        if (record == null || StringUtils.isBlank(record.getSha256()) || record.getSha256().equals(artifact.getSha256())) {
+            return false;
+        }
+        for (ValidationRecord.Check check : record.getChecks()) {
+            if (IntegrityValidator.KEY.equals(check.getKey()) && check.getStatus() == ValidationStatus.APPROVED) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** The result a check of the archive had in a previous record, when it passed; null to run the check. */
