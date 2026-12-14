@@ -23,6 +23,10 @@
  */
 package org.jahia.modules.forge.validation;
 
+import org.slf4j.LoggerFactory;
+import org.slf4j.Logger;
+import org.jahia.services.content.JCRTemplate;
+import org.jahia.modules.forge.git.JcrStoreCopyStorage;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
@@ -38,7 +42,8 @@ import org.jahia.services.sites.JahiaSitesService;
 
 /**
  * The validation records in the JCR (docs/validation.md): one {@code jnt:forgeValidation} per
- * version under {@code <site>/contents/validations/<module>/<version>}, with one
+ * version under {@code <site>/contents/validations/<module>/<version>}, or under the folder of the company that holds the data of
+ * the module, {@code <site>/companies/<company>/modules/<module>/validations/<version>}, with one
  * {@code jnt:forgeValidationCheck} child per check. The store writes a record in both workspaces,
  * so the storefront reads it in the live workspace beside the version.
  */
@@ -69,6 +74,8 @@ public final class ValidationRecords {
 
     private static final Pattern SAFE_SEGMENT = Pattern.compile("^(?!\\.{1,2}$)[A-Za-z0-9._-]+$");
 
+    private static final Logger LOGGER = LoggerFactory.getLogger(ValidationRecords.class);
+
     private ValidationRecords() {
     }
 
@@ -79,7 +86,108 @@ public final class ValidationRecords {
                 throw new IllegalArgumentException("Not a name of a site, a module or a version: " + segment);
             }
         }
-        return folderPath(siteKey) + "/" + moduleName + "/" + version;
+        return moduleFolder(siteKey, moduleName) + "/" + version;
+    }
+
+    /**
+     * The folder of the records of a module: in the folder of its company when a company holds
+     * the data of the module, so the records of a company stay with it, and under
+     * {@code <site>/contents/validations} otherwise.
+     */
+    static String moduleFolder(String siteKey, String moduleName) {
+        String data = null;
+        try {
+            data = JCRTemplate.getInstance().doExecuteWithSystemSession(session ->
+                    JcrStoreCopyStorage.companyOf(session, siteKey, moduleName) == null ? null : JcrStoreCopyStorage.locate(session, siteKey, moduleName));
+        } catch (RepositoryException | RuntimeException e) {
+            LOGGER.debug("The company of the module {} could not be read: {}", moduleName, e.getMessage());
+        }
+        return data == null ? folderPath(siteKey) + "/" + moduleName : data + "/" + FOLDER;
+    }
+
+    /**
+     * The folder of the records of a module, created with its parents when the workspace lacks
+     * them: the live workspace holds no company, so it gets the nodes that lead to the records.
+     */
+    private static JCRNodeWrapper moduleFolderNode(JCRSessionWrapper session, String siteKey, String moduleName) throws RepositoryException {
+        String path = moduleFolder(siteKey, moduleName);
+        if (session.nodeExists(path)) {
+            return session.getNode(path);
+        }
+        String sitePath = JahiaSitesService.SITES_JCR_PATH + FileSystem.SEPARATOR + siteKey;
+        JCRNodeWrapper node = session.getNode(sitePath);
+        for (String name : StringUtils.split(path.substring(sitePath.length()), '/')) {
+            if (node.hasNode(name)) {
+                node = node.getNode(name);
+                continue;
+            }
+            String parentType = node.getPrimaryNodeTypeName();
+            if ("jnt:forgeCompanies".equals(parentType)) {
+                node = node.addNode(name, "jnt:forgeCompany");
+                node.setProperty("companyName", name);
+            } else if ("jnt:forgeCompany".equals(parentType)) {
+                node = node.addNode(name, "jnt:forgeGitCopyFolder");
+            } else if ("jnt:forgeGitCopyFolder".equals(parentType)) {
+                node = node.addNode(name, "jnt:forgeGitCopy");
+                node.setProperty(JcrStoreCopyStorage.P_MODULE, moduleName);
+            } else if ("companies".equals(name) && node.getPath().equals(sitePath)) {
+                node = node.addNode(name, "jnt:forgeCompanies");
+            } else {
+                node = node.addNode(name, CONTENT_FOLDER);
+            }
+        }
+        return node;
+    }
+
+    /** The folders that hold the records of the modules of a site: the one of the store, and one per module of a company. */
+    private static List<JCRNodeWrapper> moduleFolders(JCRSessionWrapper session, String siteKey) throws RepositoryException {
+        List<JCRNodeWrapper> folders = new ArrayList<>();
+        if (session.nodeExists(folderPath(siteKey))) {
+            for (JCRNodeWrapper module : session.getNode(folderPath(siteKey)).getNodes()) {
+                folders.add(module);
+            }
+        }
+        String companies = JahiaSitesService.SITES_JCR_PATH + FileSystem.SEPARATOR + siteKey + "/companies";
+        if (session.nodeExists(companies)) {
+            for (JCRNodeWrapper company : session.getNode(companies).getNodes()) {
+                if (!company.hasNode(JcrStoreCopyStorage.COMPANY_FOLDER)) {
+                    continue;
+                }
+                for (JCRNodeWrapper module : company.getNode(JcrStoreCopyStorage.COMPANY_FOLDER).getNodes()) {
+                    if (module.hasNode(FOLDER)) {
+                        folders.add(module.getNode(FOLDER));
+                    }
+                }
+            }
+        }
+        return folders;
+    }
+
+    /**
+     * Remove every record of a module from a workspace, wherever it is, with the nodes that only
+     * led to them. The caller saves.
+     */
+    static void forget(JCRSessionWrapper session, String siteKey, String moduleName) throws RepositoryException {
+        String inStore = folderPath(siteKey) + "/" + moduleName;
+        if (session.nodeExists(inStore)) {
+            session.getNode(inStore).remove();
+        }
+        String companies = JahiaSitesService.SITES_JCR_PATH + FileSystem.SEPARATOR + siteKey + "/companies";
+        if (!session.nodeExists(companies)) {
+            return;
+        }
+        for (JCRNodeWrapper company : session.getNode(companies).getNodes()) {
+            String path = JcrStoreCopyStorage.find(session, company.getPath() + "/" + JcrStoreCopyStorage.COMPANY_FOLDER, moduleName);
+            if (path == null) {
+                continue;
+            }
+            JCRNodeWrapper module = session.getNode(path);
+            if (!module.hasProperty("data")) {
+                module.remove();
+            } else if (module.hasNode(FOLDER)) {
+                module.getNode(FOLDER).remove();
+            }
+        }
     }
 
     static String folderPath(String siteKey) {
@@ -114,11 +222,7 @@ public final class ValidationRecords {
     /** Every record of a site, the newest request first. */
     public static List<ValidationRecord> list(JCRSessionWrapper session, String siteKey) throws RepositoryException {
         List<ValidationRecord> records = new ArrayList<>();
-        String folder = folderPath(siteKey);
-        if (!session.nodeExists(folder)) {
-            return records;
-        }
-        for (JCRNodeWrapper module : session.getNode(folder).getNodes()) {
+        for (JCRNodeWrapper module : moduleFolders(session, siteKey)) {
             for (JCRNodeWrapper version : module.getNodes()) {
                 if (version.isNodeType(TYPE_RECORD)) {
                     records.add(read(version));
@@ -139,11 +243,7 @@ public final class ValidationRecords {
      */
     public static JCRNodeWrapper create(JCRSessionWrapper session, ModuleArtifact artifact, String requestedBy,
                                         List<ModuleValidator> validators) throws RepositoryException {
-        String folder = folderPath(artifact.getSiteKey());
-        JCRNodeWrapper contents = session.getNode(JahiaSitesService.SITES_JCR_PATH + FileSystem.SEPARATOR + artifact.getSiteKey() + "/contents");
-        JCRNodeWrapper validations = session.nodeExists(folder) ? session.getNode(folder) : contents.addNode(FOLDER, CONTENT_FOLDER);
-        JCRNodeWrapper module = validations.hasNode(artifact.getModuleName()) ? validations.getNode(artifact.getModuleName())
-                : validations.addNode(artifact.getModuleName(), CONTENT_FOLDER);
+        JCRNodeWrapper module = moduleFolderNode(session, artifact.getSiteKey(), artifact.getModuleName());
         if (module.hasNode(artifact.getVersion())) {
             module.getNode(artifact.getVersion()).remove();
         }

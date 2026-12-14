@@ -65,6 +65,7 @@ public class RegisterGitModule extends Action {
 
     static final String PARAM_GIT_URL = "gitUrl";
     static final String PARAM_BRANCH = "branch";
+    static final String PARAM_COMPANY_GROUP = "companyGroup";
     static final String MODULES_REPOSITORY = "modules-repository";
 
     private static final Logger LOGGER = LoggerFactory.getLogger(RegisterGitModule.class);
@@ -109,9 +110,13 @@ public class RegisterGitModule extends Action {
             return GitModuleActions.errorWithReason(session, ERR_REPOSITORY, e.getMessage());
         }
 
-        final String refusal = Companies.gitUrlRefusal(renderContext.getSite().getSiteKey(), session.getUser().getUsername(), url);
-        if (refusal != null) {
-            return GitModuleActions.errorWithReason(session, ERR_REPOSITORY, refusal);
+        // The company of the group the user registers the module for takes its data (docs/companies.md).
+        final Companies.Membership placement;
+        try {
+            placement = Companies.placement(renderContext.getSite().getSiteKey(), session.getUser().getUsername(),
+                    getParameter(parameters, PARAM_COMPANY_GROUP), url);
+        } catch (IllegalArgumentException e) {
+            return GitModuleActions.errorWithReason(session, ERR_REPOSITORY, e.getMessage());
         }
 
         final GitModuleLoader.Fetched fetched;
@@ -132,7 +137,8 @@ public class RegisterGitModule extends Action {
             if (GitModuleRegistrations.exists(systemSession, repository, name)) {
                 return Boolean.FALSE;
             }
-            GitModuleRegistrations.register(systemSession, repository, url, branch, username, fetched);
+            GitModuleRegistrations.register(systemSession, repository, url, branch, username, fetched,
+                    placement == null ? null : placement.getCompany().getId(), placement == null ? null : placement.getGroup());
             return Boolean.TRUE;
         });
         if (!created) {

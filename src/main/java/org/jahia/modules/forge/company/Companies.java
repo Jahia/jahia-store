@@ -1,5 +1,6 @@
 package org.jahia.modules.forge.company;
 
+import org.jahia.modules.forge.git.JcrStoreCopyStorage;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.ArrayList;
@@ -41,6 +42,10 @@ public final class Companies {
     static final String P_GIT_URL_PREFIXES = "gitUrlPrefixes";
     /** The role a group of a company holds on the node of the company. */
     static final String ROLE = "reader";
+    /** The role a group of a company holds on the folder of the company, which holds the data of its modules. */
+    static final String FOLDER_ROLE = "editor";
+    static final String MODULES_FOLDER_TYPE = "jnt:forgeGitCopyFolder";
+    static final String MODULE_DATA_TYPE = "jnt:forgeGitCopy";
     private static final String GROUP_PREFIX = "g:";
     private static final String[] MANAGER_PERMISSIONS = {"siteAdminForgeSettings", "jahiaForgeModerateModule"};
     private static final Pattern GROUP_ID = Pattern.compile("[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*");
@@ -140,13 +145,17 @@ public final class Companies {
         node.setProperty(P_GROUP_IDS, cleanGroupIds.toArray(new String[0]));
         node.setProperty(P_GROUPS, cleanGroups.toArray(new String[0]));
         node.setProperty(P_GIT_URL_PREFIXES, cleanPrefixes.toArray(new String[0]));
+        JCRNodeWrapper modules = node.hasNode(JcrStoreCopyStorage.COMPANY_FOLDER) ? node.getNode(JcrStoreCopyStorage.COMPANY_FOLDER)
+                : node.addNode(JcrStoreCopyStorage.COMPANY_FOLDER, MODULES_FOLDER_TYPE);
         for (String group : before) {
             if (!cleanGroups.contains(group)) {
                 node.revokeRolesForPrincipal(GROUP_PREFIX + group);
+                modules.revokeRolesForPrincipal(GROUP_PREFIX + group);
             }
         }
         for (String group : cleanGroups) {
             node.grantRoles(GROUP_PREFIX + group, Collections.singleton(ROLE));
+            modules.grantRoles(GROUP_PREFIX + group, Collections.singleton(FOLDER_ROLE));
         }
         session.save();
         return read(node);
@@ -158,8 +167,26 @@ public final class Companies {
         if (StringUtils.isBlank(id) || id.indexOf('/') >= 0 || !session.nodeExists(path) || !session.getNode(path).isNodeType(TYPE)) {
             return false;
         }
-        session.getNode(path).remove();
+        JCRNodeWrapper node = session.getNode(path);
+        if (node.hasNode(JcrStoreCopyStorage.COMPANY_FOLDER)) {
+            // The folder also holds its own ACL node: only the data of a module keeps the company.
+            for (JCRNodeWrapper child : node.getNode(JcrStoreCopyStorage.COMPANY_FOLDER).getNodes()) {
+                if (child.isNodeType(MODULE_DATA_TYPE)) {
+                    throw new IllegalArgumentException("The folder of the company " + read(node).getName()
+                            + " holds the data of modules: remove these modules from the store first");
+                }
+            }
+        }
+        node.remove();
         session.save();
+        // The live workspace holds the nodes that led to the validation records of the company.
+        JCRTemplate.getInstance().doExecuteWithSystemSession(null, Constants.LIVE_WORKSPACE, live -> {
+            if (live.nodeExists(path)) {
+                live.getNode(path).remove();
+                live.save();
+            }
+            return null;
+        });
         return true;
     }
 
@@ -209,6 +236,88 @@ public final class Companies {
             }
         }
         return mine;
+    }
+
+    /** A group of a user that a company names: what a user registers a module for. */
+    public static final class Membership {
+        private final String group;
+        private final Company company;
+
+        Membership(String group, Company company) {
+            this.group = group;
+            this.company = company;
+        }
+
+        public String getGroup() {
+            return group;
+        }
+
+        public Company getCompany() {
+            return company;
+        }
+    }
+
+    /** The groups of a user that a company of the store names, each with its company. */
+    public static List<Membership> memberships(String siteKey, String username) throws RepositoryException {
+        List<Membership> memberships = new ArrayList<>();
+        JCRUserNode user = userOf(siteKey, username);
+        if (user == null) {
+            return memberships;
+        }
+        for (Company company : JCRTemplate.getInstance().doExecuteWithSystemSession(session -> list(session, siteKey))) {
+            for (String name : company.getGroups()) {
+                JCRGroupNode group = groupOf(siteKey, name);
+                if (group != null && group.isMember(user)) {
+                    memberships.add(new Membership(name, company));
+                }
+            }
+        }
+        return memberships;
+    }
+
+    /**
+     * Where the data of a git repository a user registers goes: the company of the group the
+     * user chose, or the one of their only group. Null for the folder of the store, which takes
+     * the module of a user no rule binds and who chose no group.
+     *
+     * @param group the group the user chose, or null
+     * @throws IllegalArgumentException when the store refuses the registration, with the reason
+     */
+    public static Membership placement(String siteKey, String username, String group, String url) throws RepositoryException {
+        List<Membership> mine = memberships(siteKey, username);
+        Membership chosen = null;
+        if (StringUtils.isNotBlank(group)) {
+            for (Membership membership : mine) {
+                if (membership.getGroup().equals(group.trim())) {
+                    chosen = membership;
+                }
+            }
+            if (chosen == null) {
+                throw new IllegalArgumentException("The user " + username + " belongs to no group " + group.trim() + " that a company of the store names.");
+            }
+        } else if (mine.size() == 1) {
+            chosen = mine.get(0);
+        }
+        boolean bound = companiesBinding(siteKey, username) != null;
+        if (chosen == null) {
+            if (!bound) {
+                return null;
+            }
+            String refusal = gitUrlRefusal(siteKey, username, url);
+            throw new IllegalArgumentException(refusal != null ? refusal : "Choose the group the module is registered for.");
+        }
+        if (bound && !chosen.getCompany().allowsGitUrl(url)) {
+            throw new IllegalArgumentException("The company " + chosen.getCompany().getName() + " does not allow the repository " + url + ".");
+        }
+        return chosen;
+    }
+
+    private static JCRUserNode userOf(String siteKey, String username) {
+        if (username == null) {
+            return null;
+        }
+        JCRUserNode user = JahiaUserManagerService.getInstance().lookupUser(username, siteKey);
+        return user != null ? user : JahiaUserManagerService.getInstance().lookupUser(username);
     }
 
     /**

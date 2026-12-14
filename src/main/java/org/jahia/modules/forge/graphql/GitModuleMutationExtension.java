@@ -187,7 +187,9 @@ public final class GitModuleMutationExtension {
         return new GqlGitModule(name,
                 mount.getProperty(GitStoreProviderFactory.P_GIT_URL).getString(),
                 GitModuleRegistrations.registeredBy(mount),
-                repositoryPath + "/" + name, status);
+                repositoryPath + "/" + name, status)
+                .in(mount.hasProperty(GitStoreProviderFactory.P_COMPANY) ? mount.getProperty(GitStoreProviderFactory.P_COMPANY).getString() : null,
+                        mount.hasProperty(GitStoreProviderFactory.P_COMPANY_GROUP) ? mount.getProperty(GitStoreProviderFactory.P_COMPANY_GROUP).getString() : null);
     }
 
     private static GitStoreSettings settings() {

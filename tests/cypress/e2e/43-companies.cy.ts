@@ -3,6 +3,7 @@ import gql from 'graphql-tag';
 import {addUserToGroup, createGroup, createSite, createUser, deleteSite, deleteUser, getNodeByPath, grantRoles, publishAndWaitJobEnding, setNodeProperty} from '@jahia/cypress';
 import {GitModule, GitRepositoryInJahia, gitModulesOf, storeBranchSetting, storeFiles, unregisterGitModule} from '../support/gitStore';
 import {MyModulesPage} from '../page-object/MyModulesPage';
+import {ModulePage} from '../page-object/ModulePage';
 
 /**
  * The companies of a store (docs/companies.md): an administrator of the store settings names a
@@ -176,6 +177,14 @@ describe('The companies of a store', () => {
             expect(direct.map((e: {principal: {name: string}; role: {name: string}; aclEntryType: string}) => `${e.aclEntryType} ${e.role.name} ${e.principal.name}`))
                 .to.deep.eq([`GRANT reader ${group}`]);
         });
+        // The folder of the company, which holds the data of its modules: its group edits it.
+        cy.apollo({query: aclQuery, variables: {path: `/sites/${siteKey}/companies/cypress-company/modules`}, fetchPolicy: 'no-cache'}).then(result => {
+            const node = result.data.jcr.nodeByPath;
+            expect(node.primaryNodeType.name).to.eq('jnt:forgeGitCopyFolder');
+            const direct = node.acl.aclEntries.filter((e: {inherited: boolean}) => !e.inherited);
+            expect(direct.map((e: {principal: {name: string}; role: {name: string}; aclEntryType: string}) => `${e.aclEntryType} ${e.role.name} ${e.principal.name}`))
+                .to.deep.eq([`GRANT editor ${group}`]);
+        });
     });
 
     it('the administrator updates the company from the same page', () => {
@@ -218,11 +227,52 @@ describe('The companies of a store', () => {
 
         cy.login(member.username, member.password);
         MyModulesPage.visit(siteKey).registerRepositoryRefused('https://git.elsewhere.example/cy-company-module.git', 'The company Cypress Company does not allow the repository');
+        // The form lists the groups of the member that a company names, and the one chosen names the folder.
+        MyModulesPage.visit(siteKey);
+        cy.get('[data-git-register-ready="true"] select[name="companyGroup"]', {timeout: 20000})
+            .should('have.value', group)
+            .find('option').should('have.length', 1).and('contain.text', 'Cypress Company');
         MyModulesPage.visit(siteKey).registerRepository(repository.url());
         cy.login();
         gitModulesOf(siteKey).should(modules => {
-            expect(modules.map((m: {name: string}) => m.name)).to.include(gitModule.name);
+            const registered = (modules as unknown as {name: string; company: string; companyGroup: string}[]).find(m => m.name === gitModule.name);
+            expect(registered, 'the registration').to.not.be.undefined;
+            expect(registered.company).to.eq('cypress-company');
+            expect(registered.companyGroup).to.eq(group);
         });
+        // The data of the module is in the folder of the company, and nowhere else.
+        getNodeByPath(`/sites/${siteKey}/companies/cypress-company/modules/${gitModule.groupId}.${gitModule.name}`, ['gitUrl'], 'en', [], 'EDIT', {fetchPolicy: 'no-cache'})
+            .its('data.jcr.nodeByPath.properties.0.value').should('eq', repository.url());
+        getNodeByPath(`/sites/${siteKey}/contents/git-store-data/${gitModule.name}`, [], 'en', [], 'EDIT', {errorPolicy: 'all', fetchPolicy: 'no-cache'})
+            .its('data.jcr.nodeByPath').should('not.exist');
+        // So are the validation records of its versions, in both workspaces.
+        for (const workspace of ['EDIT', 'LIVE'] as const) {
+            getNodeByPath(`/sites/${siteKey}/companies/cypress-company/modules/${gitModule.groupId}.${gitModule.name}/validations/1.0.0`, ['moduleName'], 'en', [], workspace, {fetchPolicy: 'no-cache'})
+                .its('data.jcr.nodeByPath.properties.0.value').should('eq', gitModule.name);
+        }
+
+        getNodeByPath(`/sites/${siteKey}/contents/validations/${gitModule.name}`, [], 'en', [], 'EDIT', {errorPolicy: 'all', fetchPolicy: 'no-cache'})
+            .its('data.jcr.nodeByPath').should('not.exist');
+        // The owner still reads the validation of the version on the page of the module: the
+        // version states no SHA-256, so the integrity step rejects it.
+        cy.login(member.username, member.password);
+        ModulePage.visit(siteKey, gitModule.name).openVersions().version('1.0.0').expectValidation('rejected');
+    });
+
+    it('a company whose folder holds the data of a module is not removed', () => {
+        cy.login();
+        cy.apollo({
+            mutation: gql`mutation ($siteKey: String!) { forge { deleteCompany(siteKey: $siteKey, id: "cypress-company") } }`,
+            variables: {siteKey},
+            errorPolicy: 'all'
+        }).then(result => {
+            expect(result.errors?.[0]?.message).to.contain('remove these modules from the store first');
+        });
+        unregisterGitModule(siteKey, gitModule.name);
+        for (const workspace of ['EDIT', 'LIVE'] as const) {
+            getNodeByPath(`/sites/${siteKey}/companies/cypress-company/modules/${gitModule.groupId}.${gitModule.name}`, [], 'en', [], workspace, {errorPolicy: 'all', fetchPolicy: 'no-cache'})
+                .its('data.jcr.nodeByPath').should('not.exist');
+        }
     });
 
     it('the administrator removes the company, and its node goes', () => {

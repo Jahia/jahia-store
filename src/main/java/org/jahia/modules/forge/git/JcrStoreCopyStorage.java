@@ -1,5 +1,6 @@
 package org.jahia.modules.forge.git;
 
+import org.apache.commons.lang.StringUtils;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -27,17 +28,98 @@ public class JcrStoreCopyStorage implements StoreCopyStorage {
     static final String P_REVISION = "revision";
     static final String P_GIT_URL = "gitUrl";
     static final String P_BRANCH = "branch";
+    public static final String P_MODULE = "moduleName";
 
+    /** The folder of a company that holds the data of its modules, under the node of the company. */
+    public static final String COMPANY_FOLDER = "modules";
+    private static final String COMPANIES = "companies";
+
+    private final String siteKey;
     private final String folderPath;
     private final String moduleName;
+    private final String companyId;
+    private final String groupId;
 
     public JcrStoreCopyStorage(String siteKey, String moduleName) {
-        this.folderPath = JahiaSitesService.SITES_JCR_PATH + FileSystem.SEPARATOR + siteKey + "/contents";
-        this.moduleName = moduleName;
+        this(siteKey, moduleName, null, null);
     }
 
-    private String path() {
-        return folderPath + FileSystem.SEPARATOR + FOLDER + FileSystem.SEPARATOR + moduleName;
+    /**
+     * @param companyId the company whose folder takes the data of a module the store keeps none of
+     *                  yet, or null for the folder of the store
+     */
+    public JcrStoreCopyStorage(String siteKey, String moduleName, String companyId) {
+        this(siteKey, moduleName, companyId, null);
+    }
+
+    /**
+     * @param groupId the group id of the module, which scopes the node of a module the store keeps
+     *                no data of yet: the node is named {@code <groupId>.<module>}
+     */
+    public JcrStoreCopyStorage(String siteKey, String moduleName, String companyId, String groupId) {
+        this.groupId = StringUtils.trimToNull(groupId);
+        this.siteKey = siteKey;
+        this.folderPath = sitePath(siteKey) + "/contents";
+        this.moduleName = moduleName;
+        this.companyId = companyId;
+    }
+
+    private static String sitePath(String siteKey) {
+        return JahiaSitesService.SITES_JCR_PATH + FileSystem.SEPARATOR + siteKey;
+    }
+
+    /** The folder of a company that holds the data of its modules. */
+    public static String companyFolderPath(String siteKey, String companyId) {
+        return sitePath(siteKey) + FileSystem.SEPARATOR + COMPANIES + FileSystem.SEPARATOR + companyId + FileSystem.SEPARATOR + COMPANY_FOLDER;
+    }
+
+    /**
+     * The node that holds the data of a module: in the folder of the store, or in the folder of
+     * a company. Null when the store keeps no data of the module.
+     */
+    public static String locate(JCRSessionWrapper session, String siteKey, String moduleName) throws RepositoryException {
+        String inStore = find(session, sitePath(siteKey) + "/contents/" + FOLDER, moduleName);
+        if (inStore != null) {
+            return inStore;
+        }
+        String companies = sitePath(siteKey) + FileSystem.SEPARATOR + COMPANIES;
+        if (session.nodeExists(companies)) {
+            for (JCRNodeWrapper company : session.getNode(companies).getNodes()) {
+                String inCompany = find(session, company.getPath() + FileSystem.SEPARATOR + COMPANY_FOLDER, moduleName);
+                if (inCompany != null) {
+                    return inCompany;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The node of a module in a folder: the one that states the name of the module, whatever its
+     * group id, or the one named after the module, as the store named it before the group id.
+     */
+    public static String find(JCRSessionWrapper session, String folder, String moduleName) throws RepositoryException {
+        if (!session.nodeExists(folder)) {
+            return null;
+        }
+        for (JCRNodeWrapper node : session.getNode(folder).getNodes()) {
+            if (node.hasProperty(P_MODULE) ? moduleName.equals(node.getProperty(P_MODULE).getString()) : moduleName.equals(node.getName())) {
+                return node.getPath();
+            }
+        }
+        return null;
+    }
+
+    /** The name of the node of a module: {@code <groupId>.<module>}, or the name of the module with no group id. */
+    public static String nodeName(String groupId, String moduleName) {
+        return StringUtils.isBlank(groupId) ? moduleName : groupId.trim() + "." + moduleName;
+    }
+
+    /** The company whose folder holds the data of a module, or null. */
+    public static String companyOf(JCRSessionWrapper session, String siteKey, String moduleName) throws RepositoryException {
+        String path = locate(session, siteKey, moduleName);
+        String companies = sitePath(siteKey) + FileSystem.SEPARATOR + COMPANIES + FileSystem.SEPARATOR;
+        return path != null && path.startsWith(companies) ? StringUtils.substringBefore(path.substring(companies.length()), "/") : null;
     }
 
     private static <T> T inSystemSession(JCRCallback<T> work) throws IOException {
@@ -51,10 +133,11 @@ public class JcrStoreCopyStorage implements StoreCopyStorage {
     @Override
     public StoreCopy read() throws IOException {
         byte[] bytes = inSystemSession(session -> {
-            if (!session.nodeExists(path())) {
+            String path = locate(session, siteKey, moduleName);
+            if (path == null) {
                 return null;
             }
-            Binary binary = session.getNode(path()).getProperty(P_DATA).getBinary();
+            Binary binary = session.getNode(path).getProperty(P_DATA).getBinary();
             try (InputStream in = binary.getStream()) {
                 return IOUtils.toByteArray(in);
             } catch (IOException e) {
@@ -68,8 +151,10 @@ public class JcrStoreCopyStorage implements StoreCopyStorage {
 
     @Override
     public String revision() throws IOException {
-        return inSystemSession(session -> session.nodeExists(path()) && session.getNode(path()).hasProperty(P_REVISION)
-                ? session.getNode(path()).getProperty(P_REVISION).getString() : null);
+        return inSystemSession(session -> {
+            String path = locate(session, siteKey, moduleName);
+            return path != null && session.getNode(path).hasProperty(P_REVISION) ? session.getNode(path).getProperty(P_REVISION).getString() : null;
+        });
     }
 
     @Override
@@ -77,9 +162,18 @@ public class JcrStoreCopyStorage implements StoreCopyStorage {
         byte[] bytes = copy.toBytes();
         String revision = copy.revision();
         inSystemSession(session -> {
-            JCRNodeWrapper contents = session.getNode(folderPath);
-            JCRNodeWrapper folder = contents.hasNode(FOLDER) ? contents.getNode(FOLDER) : contents.addNode(FOLDER, FOLDER_TYPE);
-            JCRNodeWrapper node = folder.hasNode(moduleName) ? folder.getNode(moduleName) : folder.addNode(moduleName, TYPE);
+            String path = locate(session, siteKey, moduleName);
+            JCRNodeWrapper node;
+            if (path != null) {
+                node = session.getNode(path);
+            } else if (companyId != null && session.nodeExists(companyFolderPath(siteKey, companyId))) {
+                node = session.getNode(companyFolderPath(siteKey, companyId)).addNode(nodeName(groupId, moduleName), TYPE);
+            } else {
+                JCRNodeWrapper contents = session.getNode(folderPath);
+                JCRNodeWrapper folder = contents.hasNode(FOLDER) ? contents.getNode(FOLDER) : contents.addNode(FOLDER, FOLDER_TYPE);
+                node = folder.addNode(nodeName(groupId, moduleName), TYPE);
+            }
+            node.setProperty(P_MODULE, moduleName);
             Binary binary = session.getValueFactory().createBinary(new ByteArrayInputStream(bytes));
             try {
                 node.setProperty(P_DATA, binary);
@@ -97,8 +191,9 @@ public class JcrStoreCopyStorage implements StoreCopyStorage {
     @Override
     public void delete() throws IOException {
         inSystemSession((JCRSessionWrapper session) -> {
-            if (session.nodeExists(path())) {
-                session.getNode(path()).remove();
+            String path = locate(session, siteKey, moduleName);
+            if (path != null) {
+                session.getNode(path).remove();
                 session.save();
             }
             return null;

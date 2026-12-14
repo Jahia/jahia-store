@@ -230,17 +230,24 @@
  - j:tagPattern (string) nofulltext hidden
  // The branch that holds store.json, when the registration names one.
  - j:branch (string) nofulltext hidden
+ // The company whose folder holds the data of the module, and the group the user registered it for.
+ - j:company (string) nofulltext hidden
+ - j:companyGroup (string) nofulltext hidden
 // The copy that the store keeps of the store data of a git-backed module (docs/git-backed-modules.md):
 // one archive, under <site>/contents/git-store-data, which every node of a cluster reads.
 [jnt:forgeGitCopyFolder] > jnt:content, jmix:droppableContent, jmix:list
  + * (jnt:forgeGitCopy) = jnt:forgeGitCopy
 
 [jnt:forgeGitCopy] > jnt:content
+ // The node is named <groupId>.<module>, so the group id scopes the data of a module.
+ - moduleName (string) indexed=no
  - data (binary)
  - revision (string) indexed=no
  - gitUrl (string) indexed=no
  - branch (string) indexed=no
  + * (jnt:forgeGitArtefact) = jnt:forgeGitArtefact
+ // The validation records of a module whose data is in the folder of a company.
+ + validations (jnt:forgeValidationFolder) = jnt:forgeValidationFolder
 
 // The archive of one version of a git-backed module, which the store downloads when it validates
 // the version and serves from then on.
@@ -284,6 +291,8 @@
 // whose members belong to it, and the prefixes of the git URLs its members may register.
 [jnt:forgeCompany] > jnt:content
  - companyName (string) mandatory
+ // The folder of the company: the data of the git-backed modules registered for one of its groups.
+ + modules (jnt:forgeGitCopyFolder) = jnt:forgeGitCopyFolder
  - groupIds (string) multiple indexed=no
  - groups (string) multiple indexed=no
  - gitUrlPrefixes (string) multiple indexed=no

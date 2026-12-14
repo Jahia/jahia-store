@@ -10,11 +10,10 @@ import org.apache.jackrabbit.core.fs.FileSystem;
 import org.jahia.services.content.JCRNodeWrapper;
 import org.jahia.services.content.JCRSessionWrapper;
 import org.jahia.services.content.JCRTemplate;
-import org.jahia.services.sites.JahiaSitesService;
 
 /**
  * Keeps the archive of a version of a git-backed module in the JCR, under the copy of its module:
- * {@code <site>/contents/git-store-data/<module>/<version>}. The store downloads an archive once,
+ * {@code <folder>/<module>/<version>}, the folder being the one of the store or the one of a company. The store downloads an archive once,
  * when it validates the version, and serves that archive from then on: a download never calls the
  * host of the archive, and every node of a cluster serves the same bytes.
  */
@@ -28,10 +27,6 @@ public final class JcrArtefactStorage {
     private JcrArtefactStorage() {
     }
 
-    private static String modulePath(String siteKey, String moduleName) {
-        return JahiaSitesService.SITES_JCR_PATH + FileSystem.SEPARATOR + siteKey + "/contents/" + JcrStoreCopyStorage.FOLDER
-                + FileSystem.SEPARATOR + moduleName;
-    }
 
     /**
      * Keep the archive of a version, replacing the one the store kept. Nothing is kept for a
@@ -43,8 +38,8 @@ public final class JcrArtefactStorage {
             throws IOException {
         try {
             JCRTemplate.getInstance().doExecuteWithSystemSession(session -> {
-                String modulePath = modulePath(siteKey, moduleName);
-                if (!session.nodeExists(modulePath)) {
+                String modulePath = JcrStoreCopyStorage.locate(session, siteKey, moduleName);
+                if (modulePath == null) {
                     return null;
                 }
                 JCRNodeWrapper module = session.getNode(modulePath);
@@ -73,8 +68,9 @@ public final class JcrArtefactStorage {
     public static void delete(String siteKey, String moduleName, String version) throws IOException {
         try {
             JCRTemplate.getInstance().doExecuteWithSystemSession(session -> {
-                String path = modulePath(siteKey, moduleName) + FileSystem.SEPARATOR + version;
-                if (session.nodeExists(path)) {
+                String modulePath = JcrStoreCopyStorage.locate(session, siteKey, moduleName);
+                String path = modulePath + FileSystem.SEPARATOR + version;
+                if (modulePath != null && session.nodeExists(path)) {
                     session.getNode(path).remove();
                     session.save();
                 }
@@ -91,8 +87,9 @@ public final class JcrArtefactStorage {
      */
     public static Binary binary(JCRSessionWrapper systemSession, String siteKey, String moduleName, String version, String sha256)
             throws RepositoryException {
-        String path = modulePath(siteKey, moduleName) + FileSystem.SEPARATOR + version;
-        if (sha256 == null || !systemSession.nodeExists(path)) {
+        String modulePath = JcrStoreCopyStorage.locate(systemSession, siteKey, moduleName);
+        String path = modulePath + FileSystem.SEPARATOR + version;
+        if (sha256 == null || modulePath == null || !systemSession.nodeExists(path)) {
             return null;
         }
         JCRNodeWrapper node = systemSession.getNode(path);

@@ -5,6 +5,8 @@ query ForgeGitModules($siteKey: String!) {
             gitUrl
             registeredBy
             mountStatus
+            company
+            companyGroup
         }
     }
 }

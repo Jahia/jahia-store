@@ -59,6 +59,8 @@ public class GitStoreProviderFactory implements ProviderFactory {
     public static final String P_GIT_URL = "j:gitUrl";
     public static final String P_REGISTERED_BY = "j:registeredBy";
     public static final String P_BRANCH = "j:branch";
+    public static final String P_COMPANY = "j:company";
+    public static final String P_COMPANY_GROUP = "j:companyGroup";
 
     private static final Logger LOGGER = LoggerFactory.getLogger(GitStoreProviderFactory.class);
     /** The servlet that serves a {@code jnt:file} of the live workspace by its path. */

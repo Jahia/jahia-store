@@ -137,9 +137,9 @@ describe('Integrity of the archives of a git-backed module', () => {
 
         // The store kept the archive it checked, and serves that one: a download calls no other host.
         cy.login();
-        getNodeByPath(`/sites/${siteKey}/contents/git-store-data/${checkedModule.name}/1.0.0`, ['sha256'], 'en', [], 'EDIT', {fetchPolicy: 'no-cache'})
+        getNodeByPath(`/sites/${siteKey}/contents/git-store-data/${checkedModule.groupId}.${checkedModule.name}/1.0.0`, ['sha256'], 'en', [], 'EDIT', {fetchPolicy: 'no-cache'})
             .its('data.jcr.nodeByPath.properties.0.value').should('eq', firstSha256);
-        getNodeByPath(`/sites/${siteKey}/contents/git-store-data/${checkedModule.name}/1.2.0`, [], 'en', [], 'EDIT', {errorPolicy: 'all', fetchPolicy: 'no-cache'})
+        getNodeByPath(`/sites/${siteKey}/contents/git-store-data/${checkedModule.groupId}.${checkedModule.name}/1.2.0`, [], 'en', [], 'EDIT', {errorPolicy: 'all', fetchPolicy: 'no-cache'})
             .its('data.jcr.nodeByPath').should('not.exist');
     });
 

@@ -1,5 +1,10 @@
 package org.jahia.modules.forge.graphql;
 
+import org.jahia.modules.graphql.provider.dxm.DataFetchingException;
+import org.jahia.services.usermanager.JahiaUserManagerService;
+import org.jahia.services.usermanager.JahiaUser;
+import org.jahia.services.content.JCRSessionFactory;
+import javax.jcr.RepositoryException;
 import java.util.ArrayList;
 import java.util.List;
 import org.jahia.modules.forge.company.Companies;
@@ -24,17 +29,41 @@ public final class CompanyExtension {
         });
     }
 
+    /** The groups of the caller that a company of the store names. */
+    public static List<GqlCompanyGroup> mine(String siteKey) {
+        ForgeSettingsMutationExtension.validateSiteKey(siteKey);
+        List<GqlCompanyGroup> groups = new ArrayList<>();
+        JahiaUser caller = JCRSessionFactory.getInstance().getCurrentUser();
+        if (caller == null || JahiaUserManagerService.isGuest(caller)) {
+            return groups;
+        }
+        try {
+            for (Companies.Membership membership : Companies.memberships(siteKey, caller.getUsername())) {
+                groups.add(new GqlCompanyGroup(membership.getGroup(), membership.getCompany().getId(), membership.getCompany().getName()));
+            }
+        } catch (RepositoryException e) {
+            throw new ForgeSettingsException(FAILURE + siteKey, e);
+        }
+        return groups;
+    }
+
     public static GqlCompany save(String siteKey, String id, String name, List<String> groupIds, List<String> groups,
                                   List<String> gitUrlPrefixes) {
         try {
             return ForgeSiteAccess.executeAsSystemForSite(siteKey, PERMISSION, FAILURE, session ->
                     new GqlCompany(Companies.save(session, siteKey, id, name, groupIds, groups, gitUrlPrefixes)));
         } catch (IllegalArgumentException e) {
-            throw new ForgeSettingsException(e.getMessage(), e);
+            // A refusal the caller reads: the reason reaches the page, which a plain runtime exception does not.
+            throw new DataFetchingException(e.getMessage());
         }
     }
 
     public static Boolean delete(String siteKey, String id) {
-        return ForgeSiteAccess.executeAsSystemForSite(siteKey, PERMISSION, FAILURE, session -> Companies.delete(session, siteKey, id));
+        try {
+            return ForgeSiteAccess.executeAsSystemForSite(siteKey, PERMISSION, FAILURE, session -> Companies.delete(session, siteKey, id));
+        } catch (IllegalArgumentException e) {
+            // A refusal the caller reads: the reason reaches the page, which a plain runtime exception does not.
+            throw new DataFetchingException(e.getMessage());
+        }
     }
 }

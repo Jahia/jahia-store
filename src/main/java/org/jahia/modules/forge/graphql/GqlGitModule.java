@@ -38,6 +38,28 @@ public class GqlGitModule {
     private final String path;
     private final String mountStatus;
 
+    private String company;
+    private String companyGroup;
+
+    /** The company whose folder holds the data of the module, and the group it was registered for. */
+    public GqlGitModule in(String companyId, String group) {
+        this.company = companyId;
+        this.companyGroup = group;
+        return this;
+    }
+
+    @GraphQLField
+    @GraphQLDescription("The id of the company whose folder holds the data of the module; none for the folder of the store")
+    public String getCompany() {
+        return company;
+    }
+
+    @GraphQLField
+    @GraphQLDescription("The group of the company the module was registered for")
+    public String getCompanyGroup() {
+        return companyGroup;
+    }
+
     public GqlGitModule(String name, String gitUrl, String registeredBy, String path, String mountStatus) {
         this.name = name;
         this.gitUrl = gitUrl;

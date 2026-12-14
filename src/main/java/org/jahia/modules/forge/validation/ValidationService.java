@@ -281,13 +281,10 @@ public class ValidationService {
 
     /** Forget every record of a module, in both workspaces: the module left the store. */
     public void forget(String siteKey, String moduleName) throws RepositoryException {
-        String path = ValidationRecords.folderPath(siteKey) + "/" + moduleName;
         for (String workspace : new String[]{null, Constants.LIVE_WORKSPACE}) {
             JCRTemplate.getInstance().doExecuteWithSystemSession(null, workspace, session -> {
-                if (session.nodeExists(path)) {
-                    session.getNode(path).remove();
-                    session.save();
-                }
+                ValidationRecords.forget(session, siteKey, moduleName);
+                session.save();
                 return null;
             });
         }

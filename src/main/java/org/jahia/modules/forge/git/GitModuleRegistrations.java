@@ -117,10 +117,21 @@ public final class GitModuleRegistrations {
      */
     public static JCRNodeWrapper register(JCRSessionWrapper session, JCRNodeWrapper repository, String url, String branch,
                                           String registeredBy, GitModuleLoader.Fetched fetched) throws RepositoryException {
+        return register(session, repository, url, branch, registeredBy, fetched, null, null);
+    }
+
+    /**
+     * @param companyId the company whose folder holds the data of the module, or null for the folder of the store
+     * @param group     the group of that company the user registered the module for, or null
+     */
+    public static JCRNodeWrapper register(JCRSessionWrapper session, JCRNodeWrapper repository, String url, String branch,
+                                          String registeredBy, GitModuleLoader.Fetched fetched, String companyId, String group)
+            throws RepositoryException {
         String moduleName = fetched.getModule().getManifest().getName();
         // The copy first: the provider reads it as soon as the mount point lands.
         try {
-            new JcrStoreCopyStorage(repository.getResolveSite().getSiteKey(), moduleName).write(fetched.getCopy());
+            new JcrStoreCopyStorage(repository.getResolveSite().getSiteKey(), moduleName, companyId,
+                    fetched.getModule().getManifest().getGroupId()).write(fetched.getCopy());
         } catch (IOException e) {
             throw new RepositoryException("Cannot keep the copy of " + url + ": " + e.getMessage(), e);
         }
@@ -131,6 +142,12 @@ public final class GitModuleRegistrations {
         }
         if (StringUtils.isNotBlank(registeredBy)) {
             mount.setProperty(GitStoreProviderFactory.P_REGISTERED_BY, registeredBy);
+        }
+        if (StringUtils.isNotBlank(companyId)) {
+            mount.setProperty(GitStoreProviderFactory.P_COMPANY, companyId);
+        }
+        if (StringUtils.isNotBlank(group)) {
+            mount.setProperty(GitStoreProviderFactory.P_COMPANY_GROUP, group);
         }
         mount.setProperty(JCRMountPointNode.MOUNT_POINT_PROPERTY_NAME, repository);
         session.save();
@@ -153,7 +170,8 @@ public final class GitModuleRegistrations {
             throw new StoreManifestException("The repository now describes the module " + fetched.getModule().getManifest().getName()
                     + ", not " + moduleName);
         }
-        new JcrStoreCopyStorage(siteKey, moduleName).write(fetched.getCopy());
+        String companyId = mount.hasProperty(GitStoreProviderFactory.P_COMPANY) ? mount.getProperty(GitStoreProviderFactory.P_COMPANY).getString() : null;
+        new JcrStoreCopyStorage(siteKey, moduleName, companyId, fetched.getModule().getManifest().getGroupId()).write(fetched.getCopy());
         if (mount instanceof JCRMountPointNode) {
             ((JCRMountPointNode) mount).setMountStatus(JCRMountPointNode.MountStatus.mounted);
             session.save();
