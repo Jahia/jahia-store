@@ -145,8 +145,10 @@ or a field that a translation leaves out, reads the value of the module.
 
 ### The Markdown files
 
-A Markdown file holds prose only. Its relative links and images name files of the repository,
-relative to the file itself, as a Markdown viewer resolves them:
+A Markdown file holds prose only. The store serves an SVG file as a download and never as an
+image, because an SVG can carry a script, so an image is a PNG, a JPEG, a GIF or a WebP. The
+relative links and images of a Markdown file name files of the repository, relative to the file
+itself, as a Markdown viewer resolves them:
 
 - A file that the description or a tab shows is served beside the module. Two such files need
   two base names, because the store serves them all from one folder.

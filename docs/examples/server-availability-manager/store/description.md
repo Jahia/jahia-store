@@ -1,8 +1,6 @@
 The Server Availability Manager extends the GraphQL API of Jahia with server monitoring, server
 availability and maintenance operations for complex containerized environments.
 
-![The probes feed one health check, served by GraphQL and by a servlet](overview.svg)
-
 It provides:
 
 - the status of the health check probes, served by GraphQL and by `/modules/healthcheck`;

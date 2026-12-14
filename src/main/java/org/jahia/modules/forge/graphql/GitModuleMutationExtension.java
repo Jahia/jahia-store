@@ -92,7 +92,11 @@ public final class GitModuleMutationExtension {
             return describe(session.getNode(mount.getPath()), repository.getPath());
         });
         // Every version the repository lists goes through the validation before it reaches the public.
-        validationService().requestMissing(GitModuleRegistrations.artifactsOf(siteKey, module), registeredBy);
+        String warning = ValidationService.notValidatedWarning(
+                validationService().requestMissing(GitModuleRegistrations.artifactsOf(siteKey, module), registeredBy));
+        if (warning != null) {
+            throw new ForgeSettingsException("The module " + name + " is registered. " + warning, null);
+        }
         return registered;
     }
 
@@ -153,8 +157,11 @@ public final class GitModuleMutationExtension {
                     validationService().request(artifact, username);
                 }
             }
-            validationService().requestMissing(artifacts, username);
+            String warning = ValidationService.notValidatedWarning(validationService().requestMissing(artifacts, username));
             CacheHelper.flushOutputCachesForPath(SITES_PATH + siteKey, true);
+            if (warning != null) {
+                throw new RepositoryException("The module " + name + " is refreshed. " + warning);
+            }
             return Boolean.TRUE;
         });
     }

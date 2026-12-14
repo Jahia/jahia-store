@@ -172,6 +172,7 @@ public class RegisterGitModule extends Action {
         CacheHelper.flushOutputCachesForPath(renderContext.getSite().getPath(), true);
         LOGGER.info("RegisterGitModule: {} registered the git-backed module {} from {}", username, name, ActionSecurityUtils.sanitizeForLog(url));
         return new ActionResult(HttpServletResponse.SC_OK, null,
-                new JSONObject().put("module", name).put("path", repositoryPath + "/" + name).put("notValidated", notValidated));
+                new JSONObject().put("module", name).put("path", repositoryPath + "/" + name).put("notValidated", notValidated)
+                        .putOpt("warning", ValidationService.notValidatedWarning(notValidated)));
     }
 }

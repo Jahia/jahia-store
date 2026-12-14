@@ -162,6 +162,13 @@ public class ValidationService {
         return record;
     }
 
+    /** What a caller is told when {@link #requestMissing} left versions out, or null when it left none. */
+    public static String notValidatedWarning(List<String> notValidated) {
+        return notValidated.isEmpty() ? null
+                : "The store could not validate the versions " + String.join(", ", notValidated)
+                + ", which stay out of the public: refresh the module to validate them again";
+    }
+
     /**
      * Validate the versions of a module that were never validated, each once, and the ones that
      * changed: a version with another fingerprint than the one it was validated with, which a new

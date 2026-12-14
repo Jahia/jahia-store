@@ -59,10 +59,11 @@ import org.slf4j.LoggerFactory;
  * "Refresh" button of the module page, which is the one way through the CSRF guard; a process
  * outside the store calls the GraphQL mutation instead.
  *
- * <p>The caller holds {@code jahiaForgeUploadModule} on the modules repository, and is the
- * developer who registered the module or holds {@code siteAdminForgeSettings} on the site. A
- * repository that cannot be read keeps the previous reading. Failures answer HTTP 200 with
- * {@code {error}}, as the registration does; success answers {@code {module, versions}}.
+ * <p>The caller holds the role of the company of the module, or is the developer who registered
+ * it with {@code jahiaForgeUploadModule}, or manages the store. A repository that cannot be read
+ * keeps the previous reading. Failures answer HTTP 200 with {@code {error}}, as the registration
+ * does; success answers {@code {module, versions, notValidated}}, with a {@code warning} when the
+ * store could not validate a version.
  */
 @Component(service = Action.class, immediate = true)
 public class RefreshGitModule extends Action {
@@ -136,7 +137,8 @@ public class RefreshGitModule extends Action {
         LOGGER.info("RefreshGitModule: {} refreshed the git-backed module {}: {} versions", username, name, reading.getVersions().size());
         // The versions the store could not validate stay out of the public: the answer names them.
         return new ActionResult(HttpServletResponse.SC_OK, null,
-                new JSONObject().put("module", name).put("versions", reading.getVersions().size()).put("notValidated", notValidated));
+                new JSONObject().put("module", name).put("versions", reading.getVersions().size()).put("notValidated", notValidated)
+                        .putOpt("warning", ValidationService.notValidatedWarning(notValidated)));
     }
 
     /** Thrown when the caller is none of those who manage a git-backed module. */
