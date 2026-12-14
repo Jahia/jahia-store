@@ -219,7 +219,10 @@ callers while using the site's stored Nexus credentials server-side. That is the
 public-app-store download use case. The authorization gate is therefore
 **repository-level** (can the caller read `…/contents/modules-repository`?), not an
 allow-list of catalogued artifacts — such an allow-list was tried and **broke** the
-jnt:file-less proxy download (E2E spec 14), so do **not** re-introduce one. The only
+jnt:file-less proxy download (E2E spec 14), so do **not** re-introduce one. A version of a
+git-backed module has its own rule (`docs/git-backed-modules.md`, Downloads): the proxy serves
+the archive the integrity check kept, else the declared URL checked against its `sha256`, and
+answers 404 for a version that is not public or states no `sha256`. For the other artifacts, the only
 artifact-level rule is a **deny of catalogued drafts** (JSTORE-SEC-005): when the path
 falls under `/<groupId as path>/<name>/` of a catalogue module (found by a query on
 `groupId` in the caller's session), a draft module, or a draft version for

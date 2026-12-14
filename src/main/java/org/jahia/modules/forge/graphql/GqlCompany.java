@@ -28,7 +28,7 @@ public class GqlCompany {
     }
 
     @GraphQLField
-    @GraphQLDescription("The Maven group ids a member of the company may upload modules of")
+    @GraphQLDescription("The Maven group ids of the git-backed modules a member of the company may register")
     public List<String> getGroupIds() {
         return company.getGroupIds();
     }

@@ -104,6 +104,11 @@ public final class ModuleArtifact {
 
     /** True when the archive is on another host than the store, which serves it through its proxy. */
     public boolean isExternal() {
-        return artifactUrl != null && (artifactUrl.startsWith("https://") || artifactUrl.startsWith("http://"));
+        return isRemoteUrl(artifactUrl);
+    }
+
+    /** True for an http or https URL, whatever the case of its scheme, which a URL does not carry. */
+    public static boolean isRemoteUrl(String url) {
+        return url != null && (url.regionMatches(true, 0, "https://", 0, 8) || url.regionMatches(true, 0, "http://", 0, 7));
     }
 }

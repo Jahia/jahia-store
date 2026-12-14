@@ -236,6 +236,12 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
                 if (fromRemote) {
                     GitModuleLoader.Fetched fetched = GitModuleLoader.fetch(workDir, url, branch, filesBaseUrl);
                     loaded = fetched.getModule();
+                    // A registration is for one module: its records and its node carry that name.
+                    String registered = registeredName();
+                    if (registered != null && !registered.equals(loaded.getManifest().getName())) {
+                        throw new StoreManifestException("The repository now describes the module " + loaded.getManifest().getName()
+                                + ", not " + registered);
+                    }
                     copy = fetched.getCopy();
                     storage.write(copy);
                 } else {
@@ -254,6 +260,16 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
                 throw e;
             }
         }
+    }
+
+    /** The name of the module this data source was registered for, from its reading or from the copy the store keeps; null with neither. */
+    private String registeredName() throws IOException {
+        Reading current = snapshot.get();
+        if (current != null) {
+            return current.module.getManifest().getName();
+        }
+        StoreCopy copy = storage.read();
+        return copy == null ? null : GitModuleLoader.read(copy, filesBaseUrl).getManifest().getName();
     }
 
     /** The categories of the store that the module names; a name the store does not know is left out. */
@@ -297,6 +313,8 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
                     LOGGER.warn("The new copy of {} cannot be read, the previous reading stays: {}", url, e.getMessage());
                     return current;
                 }
+                // Once per retry interval: the callers that test a path answer "no such item" with no word.
+                LOGGER.warn("The module of {} cannot be read from the copy the store keeps, so the store does not serve it", url, e);
                 throw new RepositoryException("Cannot read the module of " + url + ": " + e.getMessage(), e);
             }
         }

@@ -23,6 +23,7 @@
  */
 package org.jahia.modules.forge.validation;
 
+import javax.jcr.Property;
 import javax.jcr.RepositoryException;
 import javax.validation.constraints.AssertTrue;
 import org.apache.commons.lang.StringUtils;
@@ -58,9 +59,16 @@ public class VersionPublicationValidator implements JCRNodeValidator {
             if (!node.hasProperty("published") || !node.getProperty("published").getBoolean()) {
                 return true;
             }
+            // The gate is on the publication: a save that leaves `published` as it was passes, so a
+            // version published before the store validated versions stays editable.
+            Property published = node.getProperty("published");
+            if (!published.isNew() && !published.isModified()) {
+                return true;
+            }
             ValidationService service = BundleUtils.getOsgiService(ValidationService.class, null);
             if (service == null) {
-                return true;
+                LOGGER.error("Publication of {} refused: the validation service is not available", node.getPath());
+                return false;
             }
             String siteKey = StringUtils.substringBetween(node.getPath(), JahiaSitesService.SITES_JCR_PATH + "/", "/");
             String version = node.hasProperty("versionNumber") ? node.getProperty("versionNumber").getString() : node.getName();
@@ -71,8 +79,8 @@ public class VersionPublicationValidator implements JCRNodeValidator {
             }
             return allowed;
         } catch (RepositoryException e) {
-            LOGGER.warn("Cannot check the validation of {}: {}", node.getPath(), e.getMessage());
-            return true;
+            LOGGER.error("Publication of {} refused: its validation cannot be checked", node.getPath(), e);
+            return false;
         }
     }
 }

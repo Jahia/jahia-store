@@ -165,12 +165,13 @@ public class RegisterGitModule extends Action {
             return GitModuleActions.errorWithReason(session, ERR_ALREADY_EXISTS, name);
         }
         // Every version the repository lists goes through the validation before it reaches the public.
-        validationService.requestMissing(GitModuleRegistrations.artifactsOf(renderContext.getSite().getSiteKey(), module), username);
+        final List<String> notValidated = validationService.requestMissing(
+                GitModuleRegistrations.artifactsOf(renderContext.getSite().getSiteKey(), module), username);
         // The storefront lists and renders modules from cached fragments; the new module must
         // show on the page the browser reloads right after this answer.
         CacheHelper.flushOutputCachesForPath(renderContext.getSite().getPath(), true);
         LOGGER.info("RegisterGitModule: {} registered the git-backed module {} from {}", username, name, ActionSecurityUtils.sanitizeForLog(url));
         return new ActionResult(HttpServletResponse.SC_OK, null,
-                new JSONObject().put("module", name).put("path", repositoryPath + "/" + name));
+                new JSONObject().put("module", name).put("path", repositoryPath + "/" + name).put("notValidated", notValidated));
     }
 }

@@ -65,6 +65,8 @@ public class UnregisterGitModule extends Action {
     @Reference
     private ValidationService validationService;
 
+    private static final String COPY_STAYS = "copy-stays";
+
     @Activate
     public void activate() {
         setName("unregisterGitModule");
@@ -82,27 +84,31 @@ public class UnregisterGitModule extends Action {
             return GitModuleActions.error(session, ERR_NOT_GIT);
         }
         final JCRNodeWrapper repository = module.getParent();
-        if (!repository.hasPermission(RefreshGitModule.PERMISSION_UPLOAD)) {
-            throw new javax.jcr.AccessDeniedException(RefreshGitModule.PERMISSION_UPLOAD);
-        }
         final String name = module.getName();
         final String username = session.getUser().getUsername();
-        final boolean admin = RefreshGitModule.managesStore(renderContext);
+        // Who refreshes the module removes it: its developer, who holds the role of its company, or who manages the store.
+        try {
+            if (!RefreshGitModule.managesRegistration(renderContext, session, module)) {
+                return GitModuleActions.error(session, ERR_NOT_GIT);
+            }
+        } catch (RefreshGitModule.NotOwnerException e) {
+            return GitModuleActions.error(session, ERR_NOT_OWNER);
+        }
         final String repositoryPath = repository.getPath();
         final String siteKey = renderContext.getSite().getSiteKey();
 
         // The mount point lives under /mounts, which the developer cannot write: remove it as system.
-        final String outcome = JCRTemplate.getInstance().doExecuteWithSystemSession(systemSession -> {
+        String outcome = JCRTemplate.getInstance().doExecuteWithSystemSession(systemSession -> {
             JCRNodeWrapper mount = GitModuleRegistrations.mountOf(systemSession, systemSession.getNode(repositoryPath), name);
             if (mount == null) {
                 return ERR_NOT_GIT;
             }
-            if (!admin && !username.equals(GitModuleRegistrations.registeredBy(mount))) {
-                return ERR_NOT_OWNER;
-            }
-            GitModuleRegistrations.remove(systemSession, mount, siteKey, name);
-            return null;
+            return GitModuleRegistrations.remove(systemSession, mount, siteKey, name) ? null : COPY_STAYS;
         });
+        final boolean copyStays = COPY_STAYS.equals(outcome);
+        if (copyStays) {
+            outcome = null;
+        }
         if (outcome != null) {
             LOGGER.warn("UnregisterGitModule: refused {} for user {}: {}", name, username, outcome);
             return GitModuleActions.error(session, outcome);
@@ -110,6 +116,12 @@ public class UnregisterGitModule extends Action {
         validationService.forget(renderContext.getSite().getSiteKey(), name);
         CacheHelper.flushOutputCachesForPath(renderContext.getSite().getPath(), true);
         LOGGER.info("UnregisterGitModule: {} removed the git-backed module {} from the store", username, name);
-        return new ActionResult(HttpServletResponse.SC_OK, null, new JSONObject().put("module", name));
+        final JSONObject answer = new JSONObject().put("module", name);
+        if (copyStays) {
+            // The module left the store, and what the store kept of it did not: an administrator clears it.
+            answer.put("warning", "The module is removed, but the store could not remove its copy of the repository."
+                    + " A store administrator must remove it before the module is registered again.");
+        }
+        return new ActionResult(HttpServletResponse.SC_OK, null, answer);
     }
 }

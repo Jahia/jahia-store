@@ -69,6 +69,13 @@ public final class GitModuleRegistrations {
         if (!uri.isAbsolute() || uri.getHost() == null || !("http".equals(scheme) || "https".equals(scheme))) {
             throw new StoreManifestException("The git URL must be an absolute http or https URL: " + url);
         }
+        // The URL is compared with the prefixes a company allows, so it names its repository in one way only.
+        String rawPath = StringUtils.defaultString(uri.getRawPath());
+        String lowerPath = rawPath.toLowerCase();
+        if (uri.getRawUserInfo() != null || !rawPath.equals(uri.normalize().getRawPath()) || rawPath.contains("//")
+                || lowerPath.contains("%2f") || lowerPath.contains("%2e") || lowerPath.contains("%5c") || rawPath.contains("\\")) {
+            throw new StoreManifestException("The git URL must name its repository with no user, no dot segment and no encoded separator: " + url);
+        }
         return url;
     }
 
@@ -129,12 +136,29 @@ public final class GitModuleRegistrations {
             throws RepositoryException {
         String moduleName = fetched.getModule().getManifest().getName();
         // The copy first: the provider reads it as soon as the mount point lands.
+        JcrStoreCopyStorage storage = new JcrStoreCopyStorage(repository.getResolveSite().getSiteKey(), moduleName, companyId,
+                fetched.getModule().getManifest().getGroupId());
         try {
-            new JcrStoreCopyStorage(repository.getResolveSite().getSiteKey(), moduleName, companyId,
-                    fetched.getModule().getManifest().getGroupId()).write(fetched.getCopy());
+            storage.write(fetched.getCopy());
         } catch (IOException e) {
             throw new RepositoryException("Cannot keep the copy of " + url + ": " + e.getMessage(), e);
         }
+        try {
+            return mount(session, repository, url, branch, registeredBy, companyId, group, moduleName);
+        } catch (RepositoryException | RuntimeException e) {
+            // A registration that fails keeps nothing: an orphan copy would hold the folder of its company.
+            try {
+                storage.delete();
+            } catch (IOException cleanup) {
+                LOGGER.warn("The copy of {} stays after its registration failed", url, cleanup);
+            }
+            throw e;
+        }
+    }
+
+    private static JCRNodeWrapper mount(JCRSessionWrapper session, JCRNodeWrapper repository, String url, String branch,
+                                        String registeredBy, String companyId, String group, String moduleName)
+            throws RepositoryException {
         JCRNodeWrapper mount = session.getNode(MOUNTS_PATH).addNode(mountName(moduleName), GitStoreProviderFactory.NODE_TYPE);
         mount.setProperty(GitStoreProviderFactory.P_GIT_URL, url);
         if (StringUtils.isNotBlank(branch)) {
@@ -182,15 +206,19 @@ public final class GitModuleRegistrations {
     /**
      * Remove a registration with the copy that the store keeps of its repository, and save the
      * session. The repository itself is untouched.
+     *
+     * @return false when the registration went and the copy stays, which the caller reports
      */
-    public static void remove(JCRSessionWrapper session, JCRNodeWrapper mount, String siteKey, String moduleName) throws RepositoryException {
+    public static boolean remove(JCRSessionWrapper session, JCRNodeWrapper mount, String siteKey, String moduleName) throws RepositoryException {
         // JCRMountPointNode.remove() stops the provider before the node goes.
         mount.remove();
         session.save();
         try {
             new JcrStoreCopyStorage(siteKey, moduleName).delete();
+            return true;
         } catch (IOException e) {
-            LOGGER.warn("The copy of the module {} of the site {} could not be removed: {}", moduleName, siteKey, e.getMessage());
+            LOGGER.warn("The copy of the module {} of the site {} could not be removed", moduleName, siteKey, e);
+            return false;
         }
     }
 

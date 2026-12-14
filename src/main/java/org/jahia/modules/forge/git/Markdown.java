@@ -49,7 +49,7 @@ final class Markdown {
     /** A bare URL in the text, such as the compare link of a GitHub release, is a link. */
     private static final List<Extension> EXTENSIONS = Collections.singletonList(AutolinkExtension.create());
     private static final Parser PARSER = Parser.builder().extensions(EXTENSIONS).build();
-    private static final HtmlRenderer RENDERER = HtmlRenderer.builder().extensions(EXTENSIONS).escapeHtml(true).build();
+    private static final HtmlRenderer RENDERER = HtmlRenderer.builder().extensions(EXTENSIONS).escapeHtml(true).sanitizeUrls(true).build();
 
     private Markdown() {
     }
@@ -69,7 +69,7 @@ final class Markdown {
         }
         Node document = PARSER.parse(markdown);
         HtmlRenderer renderer = baseUrl == null ? RENDERER
-                : HtmlRenderer.builder().extensions(EXTENSIONS).escapeHtml(true)
+                : HtmlRenderer.builder().extensions(EXTENSIONS).escapeHtml(true).sanitizeUrls(true)
                         .attributeProviderFactory(context -> new RelativeLinks(baseUrl)).build();
         return renderer.render(document).trim();
     }

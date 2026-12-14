@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * A company of a store: the Maven group ids its members may upload modules of, the Jahia groups
+ * A company of a store: the Maven group ids of the git-backed modules its members may register, the Jahia groups
  * whose members belong to it, and the prefixes of the git URLs its members may register.
  */
 public final class Company {

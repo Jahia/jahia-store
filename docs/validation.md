@@ -49,7 +49,9 @@ directly.
 
 The validation of a version is a `jnt:forgeValidation` node under
 `<site>/contents/validations/<module>/<version>`, with one `jnt:forgeValidationCheck` child per
-check. The store writes it in a system session, in the default workspace and in the live one, so
+check. The record of a module whose data a company holds lives with that data instead, under
+`<site>/companies/<company>/modules/<groupId>.<module>/validations/<version>`, as
+[`companies.md`](companies.md) states. The store writes it in a system session, in the default workspace and in the live one, so
 the storefront reads it beside the version whatever the rights of the user who asked, and whether
 the version is a local node or one of a git-backed module, which the store never writes. A record
 is the store's own: no publication is involved.

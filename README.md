@@ -140,9 +140,11 @@ and [`docs/examples/server-availability-manager/`](docs/examples/server-availabi
 holds the store data of one real module written to it. A version reaches the public once the
 store validated it, as [`docs/validation.md`](docs/validation.md) states.
 
-Every call below goes to `<store>/modules/graphql` with the credentials of a store developer or
-of an administrator, and an `Origin` header naming the store. The storefront offers the same
-actions on the "My modules" page and on the page of the module.
+Every call below goes to `<store>/modules/graphql` with an `Origin` header naming the store. A
+registration and a removal take the credentials of an administrator of the store settings. A
+refresh also takes the ones of the developer who registered the module. A store developer and a
+member of a company register from the "My modules" page of the storefront, and find the other
+actions on the page of the module.
 
 ### Add a module
 

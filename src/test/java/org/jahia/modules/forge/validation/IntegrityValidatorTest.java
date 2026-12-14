@@ -57,4 +57,16 @@ class IntegrityValidatorTest {
         assertThat(result.getComments().get(0)).contains(SHA256_OF_ANOTHER)
                 .contains(DigestUtils.sha256Hex(ARCHIVE));
     }
+
+    @Test
+    void aDownloadStopsPastItsSizeOrItsDeadline() throws IOException {
+        byte[] content = new byte[20_000];
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        assertThat(IntegrityValidator.copyWithinLimits(new ByteArrayInputStream(content), out, 20_000, System.nanoTime() + 60_000_000_000L)).isTrue();
+        assertThat(out.size()).isEqualTo(20_000);
+        assertThat(IntegrityValidator.copyWithinLimits(new ByteArrayInputStream(content), new java.io.ByteArrayOutputStream(), 19_999,
+                System.nanoTime() + 60_000_000_000L)).isFalse();
+        assertThat(IntegrityValidator.copyWithinLimits(new ByteArrayInputStream(content), new java.io.ByteArrayOutputStream(), 20_000,
+                System.nanoTime() - 1)).isFalse();
+    }
 }

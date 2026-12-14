@@ -80,6 +80,19 @@ class ValidationResultTest {
     }
 
     @Test
+    @DisplayName("a negation of a positive word is a rejection, and a word that only holds one is no verdict")
+    void readsNegatedVerdicts() {
+        for (String words : new String[]{"not accepted", "Unacceptable: a secret in cfg", "This cannot be approved", "disapproved",
+                "It did not pass", "not yet approved", "declined"}) {
+            assertThat(ValidationResult.verdict(words)).as(words).isEqualTo(ValidationStatus.REJECTED);
+        }
+        assertThat(ValidationResult.verdict("accepted")).isEqualTo(ValidationStatus.APPROVED);
+        assertThat(ValidationResult.verdict("the checks passed")).isEqualTo(ValidationStatus.APPROVED);
+        assertThat(ValidationResult.verdict("see the passport module")).isNull();
+        assertThat(ValidationResult.verdict("a bypass was found")).isNull();
+    }
+
+    @Test
     @DisplayName("an answer without a verdict is refused")
     void refusesNoVerdict() {
         assertThatThrownBy(() -> ValidationResult.parseAnswer("looks fine to me")).isInstanceOf(IllegalArgumentException.class);

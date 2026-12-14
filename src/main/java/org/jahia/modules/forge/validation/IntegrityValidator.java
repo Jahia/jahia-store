@@ -2,10 +2,10 @@ package org.jahia.modules.forge.validation;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import org.jahia.modules.forge.git.JcrArtefactStorage;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.net.URI;
 import java.security.DigestInputStream;
@@ -19,6 +19,8 @@ import org.apache.hc.client5.http.impl.classic.CloseableHttpResponse;
 import org.jahia.services.notification.HttpClientService;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * The integrity check: an archive that another host serves must be the one its version states.
@@ -28,6 +30,7 @@ import org.osgi.service.component.annotations.Reference;
 @Component(service = ModuleValidator.class, immediate = true, property = "forge.validator=integrity")
 public class IntegrityValidator implements ModuleValidator {
 
+    private static final Logger LOGGER = LoggerFactory.getLogger(IntegrityValidator.class);
     public static final String KEY = "integrity";
 
     @Reference
@@ -68,6 +71,8 @@ public class IntegrityValidator implements ModuleValidator {
                         + response.getCode() + ".");
             }
             return compareAndKeep(artifact, response.getEntity().getContent());
+        } catch (StorageException e) {
+            throw new UncheckedIOException(e.getMessage(), e);
         } catch (IOException e) {
             throw new UncheckedIOException("The archive cannot be downloaded from " + artifact.getArtifactUrl(), e);
         }
@@ -81,22 +86,62 @@ public class IntegrityValidator implements ModuleValidator {
     private static ValidationResult compareAndKeep(ModuleArtifact artifact, InputStream content) throws IOException {
         Path file = Files.createTempFile("forge-artefact-", ".jar");
         try {
-            try (InputStream in = content) {
-                Files.copy(in, file, StandardCopyOption.REPLACE_EXISTING);
+            try (InputStream in = content; OutputStream out = Files.newOutputStream(file)) {
+                if (!copyWithinLimits(in, out, MAX_BYTES, System.nanoTime() + MAX_NANOS)) {
+                    return ValidationResult.rejected("The archive of " + artifact.getArtifactUrl() + " passes " + (MAX_BYTES >> 20)
+                            + " MiB or takes too long to download, so the store does not check it.");
+                }
             }
             ValidationResult result;
             try (InputStream in = Files.newInputStream(file)) {
                 result = compare(artifact, in);
             }
-            if (result.getStatus() == ValidationStatus.APPROVED) {
-                JcrArtefactStorage.write(artifact.getSiteKey(), artifact.getModuleName(), artifact.getVersion(), artifact.getSha256(),
-                        artifact.getArtifactUrl(), file);
-            } else {
-                JcrArtefactStorage.delete(artifact.getSiteKey(), artifact.getModuleName(), artifact.getVersion());
+            // The verdict is on the archive. A storage that fails is another failure, with its own words.
+            try {
+                if (result.getStatus() == ValidationStatus.APPROVED) {
+                    JcrArtefactStorage.write(artifact.getSiteKey(), artifact.getModuleName(), artifact.getVersion(), artifact.getSha256(),
+                            artifact.getArtifactUrl(), file);
+                } else {
+                    JcrArtefactStorage.delete(artifact.getSiteKey(), artifact.getModuleName(), artifact.getVersion());
+                }
+            } catch (IOException e) {
+                if (result.getStatus() == ValidationStatus.APPROVED) {
+                    throw new StorageException("The store cannot keep the archive of " + artifact.getModuleName() + " "
+                            + artifact.getVersion() + ": " + e.getMessage(), e);
+                }
+                LOGGER.warn("The archive the store kept for {} {} could not be removed", artifact.getModuleName(), artifact.getVersion(), e);
             }
             return result;
         } finally {
             Files.deleteIfExists(file);
+        }
+    }
+
+    /** The download of one archive stops past this size, the limit of the proxy of the store, and past this time. */
+    static final long MAX_BYTES = 200L * 1024 * 1024;
+    static final long MAX_NANOS = java.util.concurrent.TimeUnit.MINUTES.toNanos(5);
+
+    /** Copy within a size and a deadline; false when the content passes one of them. */
+    static boolean copyWithinLimits(InputStream in, OutputStream out, long maxBytes, long deadlineNanos) throws IOException {
+        byte[] buffer = new byte[8192];
+        long total = 0;
+        int read;
+        while ((read = in.read(buffer)) != -1) {
+            total += read;
+            if (total > maxBytes || System.nanoTime() - deadlineNanos > 0) {
+                return false;
+            }
+            out.write(buffer, 0, read);
+        }
+        return true;
+    }
+
+    /** The store could not keep an archive it checked. */
+    static final class StorageException extends IOException {
+        private static final long serialVersionUID = 1L;
+
+        StorageException(String message, IOException cause) {
+            super(message, cause);
         }
     }
 

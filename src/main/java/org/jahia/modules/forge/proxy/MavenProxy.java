@@ -39,6 +39,8 @@ import org.apache.commons.codec.binary.Hex;
 import org.apache.commons.lang.StringUtils;
 import org.apache.jackrabbit.core.fs.FileSystem;
 import org.apache.xerces.impl.dv.util.Base64;
+import org.jahia.services.sites.JahiaSitesService;
+import org.jahia.modules.forge.validation.ModuleArtifact;
 import org.jahia.data.templates.ModuleReleaseInfo;
 import org.jahia.modules.forge.actions.ActionSecurityUtils;
 import org.jahia.modules.forge.settings.ForgeSettings;
@@ -199,12 +201,18 @@ public class MavenProxy extends HttpServlet {
             final JCRNodeWrapper declaredVersion = declaredVersion(session, siteName, path);
             final URI declared = artifactOf(declaredVersion);
             if (declared != null) {
+                // A version that is not public, such as a disabled or a rejected one, answers 404 like
+                // a draft, unless the caller manages the store or registered the module. A version
+                // that states no SHA-256 is never relayed: the store would serve what any host answers.
+                if (!servedTo(session, siteName, declaredVersion) || !declaredVersion.hasProperty("sha256")) {
+                    trySendError(response, HttpServletResponse.SC_NOT_FOUND);
+                    return;
+                }
                 // The archive the store kept when it validated the version, when it has one: no call to its host.
                 if (serveKept(siteName, declaredVersion, response)) {
                     return;
                 }
-                streamArtifact(declared, null, declared.toString(), response,
-                        declaredVersion.hasProperty("sha256") ? declaredVersion.getProperty("sha256").getString() : null);
+                streamArtifact(declared, null, declared.toString(), response, declaredVersion.getProperty("sha256").getString());
                 return;
             }
 
@@ -531,6 +539,7 @@ public class MavenProxy extends HttpServlet {
         }
         final String name = segments[segments.length - 3];
         final String version = segments[segments.length - 2];
+        final String groupId = StringUtils.join(segments, '.', 0, segments.length - 3);
         final String modulePath = StoreVisibility.modulesRepositoryPath(siteName) + "/" + name;
         if (!session.nodeExists(modulePath)) {
             return null;
@@ -540,6 +549,10 @@ public class MavenProxy extends HttpServlet {
         // default provider may still carry a stale `url` from before 5.0.0, which the migration
         // script drops and which must never be served.
         if (!module.isNodeType(MODULE_TYPE) || module.getProvider().isDefault()) {
+            return null;
+        }
+        // The coordinates name the module in full: another group id is another module.
+        if (!module.hasProperty("groupId") || !groupId.equals(module.getProperty("groupId").getString())) {
             return null;
         }
         for (JCRNodeWrapper child : module.getNodes()) {
@@ -582,12 +595,27 @@ public class MavenProxy extends HttpServlet {
         });
     }
 
+    /** True when the caller gets the archive of this version: it is public, or the caller registered the module or manages the store. */
+    private static boolean servedTo(final JCRSessionWrapper session, final String siteName, final JCRNodeWrapper version)
+            throws RepositoryException {
+        if (version.hasProperty("published") && version.getProperty("published").getBoolean()) {
+            return true;
+        }
+        final JCRNodeWrapper module = version.getParent();
+        final String username = session.getUser() == null ? null : session.getUser().getUsername();
+        if (username != null && module.hasProperty("jcr:createdBy") && username.equals(module.getProperty("jcr:createdBy").getString())) {
+            return true;
+        }
+        final JCRNodeWrapper site = session.getNode(JahiaSitesService.SITES_JCR_PATH + "/" + siteName);
+        return site.hasPermission("siteAdminForgeSettings") || site.hasPermission("jahiaForgeModerateModule");
+    }
+
     private static URI artifactOf(final JCRNodeWrapper version) throws RepositoryException {
         if (version == null) {
             return null;
         }
         final String url = version.getProperty("url").getString();
-        if (url.startsWith("https://") || url.startsWith("http://")) {
+        if (ModuleArtifact.isRemoteUrl(url)) {
             try {
                 return new URI(url);
             } catch (URISyntaxException e) {

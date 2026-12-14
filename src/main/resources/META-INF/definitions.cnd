@@ -177,6 +177,8 @@
  - requestedBy (string) indexed=no
  - requestedAt (date) indexed=no
  - reason (string) indexed=no
+ // True when a rule of the store rejected the version: no answer to a check lifts the rejection.
+ - rejectedByRule (boolean) indexed=no
  + * (jnt:forgeValidationCheck) = jnt:forgeValidationCheck
 
 [jnt:forgeValidationCheck] > jnt:content
@@ -290,7 +292,7 @@
 [jnt:forgeCompanies] > jnt:content, jmix:list
  + * (jnt:forgeCompany) = jnt:forgeCompany
 
-// A company: its name, the Maven group ids its members may upload, the Jahia groups
+// A company: its name, the Maven group ids of the git-backed modules its members may register, the Jahia groups
 // whose members belong to it, and the prefixes of the git URLs its members may register.
 [jnt:forgeCompany] > jnt:content
  - companyName (string) mandatory

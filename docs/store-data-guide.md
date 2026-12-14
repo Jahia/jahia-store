@@ -178,8 +178,9 @@ A version the store sees for the first time goes through the validation of the s
 public sees it. [`validation.md`](validation.md) states the checks.
 
 The validation rejects a version that states no `sha256`, and one whose artefact has another
-SHA-256. It also holds for one artefact only: when you change the `sha256` of a published
-version, the version leaves the public until the store validates it again.
+SHA-256. An artefact cannot change once the store checked it: when you change the `sha256` of a
+version whose artefact passed the check, the store rejects the version. Release the new artefact
+under a new version number.
 
 ### Prepare or withdraw a version
 

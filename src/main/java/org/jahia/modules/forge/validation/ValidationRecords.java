@@ -63,6 +63,7 @@ public final class ValidationRecords {
     static final String P_REQUESTED_BY = "requestedBy";
     static final String P_REQUESTED_AT = "requestedAt";
     static final String P_REASON = "reason";
+    static final String P_REJECTED_BY_RULE = "rejectedByRule";
     static final String P_CHECK_KEY = "checkKey";
     static final String P_LABEL = "label";
     static final String P_DESCRIPTION = "description";
@@ -80,7 +81,7 @@ public final class ValidationRecords {
     }
 
     /** The path of the record of a version, whether it exists or not. */
-    public static String path(String siteKey, String moduleName, String version) {
+    public static String path(String siteKey, String moduleName, String version) throws RepositoryException {
         for (String segment : new String[]{siteKey, moduleName, version}) {
             if (segment == null || !SAFE_SEGMENT.matcher(segment).matches()) {
                 throw new IllegalArgumentException("Not a name of a site, a module or a version: " + segment);
@@ -94,14 +95,10 @@ public final class ValidationRecords {
      * the data of the module, so the records of a company stay with it, and under
      * {@code <site>/contents/validations} otherwise.
      */
-    static String moduleFolder(String siteKey, String moduleName) {
-        String data = null;
-        try {
-            data = JCRTemplate.getInstance().doExecuteWithSystemSession(session ->
-                    JcrStoreCopyStorage.companyOf(session, siteKey, moduleName) == null ? null : JcrStoreCopyStorage.locate(session, siteKey, moduleName));
-        } catch (RepositoryException | RuntimeException e) {
-            LOGGER.debug("The company of the module {} could not be read: {}", moduleName, e.getMessage());
-        }
+    static String moduleFolder(String siteKey, String moduleName) throws RepositoryException {
+        // A read that fails is no answer: a guess would put the record of a company outside its folder.
+        String data = JCRTemplate.getInstance().doExecuteWithSystemSession(session ->
+                JcrStoreCopyStorage.companyOf(session, siteKey, moduleName) == null ? null : JcrStoreCopyStorage.locate(session, siteKey, moduleName));
         return data == null ? folderPath(siteKey) + "/" + moduleName : data + "/" + FOLDER;
     }
 
@@ -280,8 +277,9 @@ public final class ValidationRecords {
         check.setProperty(P_PROMPT, StringUtils.defaultString(result.getPrompt()));
         check.setProperty(P_UPDATED_BY, StringUtils.defaultString(by));
         check.setProperty(P_UPDATED_AT, Calendar.getInstance());
-        // An answer to a check comes after the reason a version was declined with, and replaces it.
-        if (record.hasProperty(P_REASON)) {
+        // An answer to a check comes after the reason an administrator declined a version with, and
+        // replaces it. A rule of the store that rejected the version holds until its next validation.
+        if (record.hasProperty(P_REASON) && !rejectedByRule(record)) {
             record.getProperty(P_REASON).remove();
         }
         writeOverall(record);
@@ -295,15 +293,25 @@ public final class ValidationRecords {
                 statuses.add(ValidationStatus.of(string(child, P_STATUS)));
             }
         }
-        ValidationStatus overall = ValidationStatus.overall(statuses);
+        ValidationStatus overall = rejectedByRule(record) ? ValidationStatus.REJECTED : ValidationStatus.overall(statuses);
         record.setProperty(P_STATUS, overall.key());
         return overall;
     }
 
-    /** Reject the version whatever its checks say, with the reason of the administrator. The caller saves. */
-    public static void writeInvalidation(JCRNodeWrapper record, String reason) throws RepositoryException {
+    /**
+     * Reject the version whatever its checks say, with a reason. The caller saves.
+     *
+     * @param byRule true when a rule of the store rejects the version, such as the group ids of its
+     *               company: no answer to a check lifts it. False for the decision of an administrator.
+     */
+    public static void writeInvalidation(JCRNodeWrapper record, String reason, boolean byRule) throws RepositoryException {
         record.setProperty(P_STATUS, ValidationStatus.REJECTED.key());
         record.setProperty(P_REASON, StringUtils.defaultString(reason));
+        record.setProperty(P_REJECTED_BY_RULE, byRule);
+    }
+
+    private static boolean rejectedByRule(JCRNodeWrapper record) throws RepositoryException {
+        return record.hasProperty(P_REJECTED_BY_RULE) && record.getProperty(P_REJECTED_BY_RULE).getBoolean();
     }
 
     private static String string(JCRNodeWrapper node, String property) throws RepositoryException {

@@ -48,7 +48,7 @@
   **Who is impacted:** public stores, whose downloads are open to anonymous visitors.
 
   **What to do:** nothing. An artifact larger than 200 MiB can no longer be downloaded through the
-  store's proxy.
+  store's proxy. The integrity check applies the same bound to the archive of a git-backed version.
 
 - **SEC-1016: the store roles screen could be made slow with users that do not exist.** The store
   granted a role to any user or group name it received, without checking that the user or group exists.

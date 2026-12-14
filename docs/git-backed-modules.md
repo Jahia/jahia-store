@@ -213,9 +213,10 @@ The data source serves one module per registration. The root of the provider is 
 
 The node identifiers are the paths inside the provider, so they are stable across restarts and
 refreshes. The provider is read-only and nothing overrides what the repository says: the store
-attaches no local property and no access control to a git-backed node. What the store will keep
-beside a git-backed module, such as the approval and the verification verdicts, lives in the
-registration.
+attaches no local property and no access control to a git-backed node. What the store keeps
+beside a git-backed module lives outside its node: the validation records, as
+[`validation.md`](validation.md) states, and the status, on the copy of the module.
+
 
 A JCR-SQL2 query reaches a git-backed module as it reaches any other: the data source filters
 its nodes by the node type, the path and the constraint of the query. It evaluates the
@@ -235,17 +236,22 @@ name is `<module name>-mount`, so the module is served at
 | `j:gitUrl` | The HTTP URL of the repository. |
 | `j:branch` | The branch that holds `store.json`, when the registration names one. |
 | `j:registeredBy` | The user the module is registered for. The module and its versions read that user as `jcr:createdBy`, which is how the storefront lists a developer's own modules. |
+| `j:company` | The company the module is registered for, when it has one ([`companies.md`](companies.md)). |
+| `j:companyGroup` | The group of that company the user registered the module for. |
 
 The definition also declares `j:tagPattern`, which nothing reads or writes: an earlier contract
 read versions from tags, and Jahia refuses to drop a property from a definition it has deployed.
 
-Two entry points create the node, and both read the repository first and refuse one that fails
-the contract, with the reason:
+Three entry points create the node, and each reads the repository first and refuses one that
+fails the contract, with the reason:
 
-The "My modules" page marks a git-backed module with a "Git" badge, so a developer tells it
-from the modules they uploaded.
-
-- A store developer, from the "My modules" page of the storefront, posts the URL, and the branch
+- A member of a company, from the "My modules" page of the storefront, posts the URL, the branch
+  and their group to the action `<company>.registerGitModule.do` on the node of the company, over
+  XMLHttpRequest. The action requires the `jahiaForgeManageGitModule` permission on that node,
+  which the role of the company gives, and applies the rules of the company
+  ([`companies.md`](companies.md)). A member of a company registers there, and is refused on the
+  repository.
+- A store developer who belongs to no company, from the "My modules" page of the storefront, posts the URL, and the branch
   when the form names one, to the action
   `<modules-repository>.registerGitModule.do` over XMLHttpRequest. The action requires the
   `jahiaForgeUploadModule` permission on the repository, creates the node in a system session,
@@ -257,6 +263,9 @@ from the modules they uploaded.
   administration mutation too, and the query `forge { gitModules }` lists the registrations of
   a site. `forge { refreshGitModule }` is open to the developer who registered the module as
   well, as the next section states.
+
+The "My modules" page marks a git-backed module with a "Git" badge, so a developer tells it
+from the modules they uploaded.
 
 ### Removal
 
@@ -286,13 +295,16 @@ registration and a refresh validate every version the store never validated, as 
 states, and again every version that changed since its validation. A version reaches the public
 once approved. Two entry points trigger a refresh:
 
-- The developer who registered the module, or a store administrator, presses "Refresh" on the
-  page of the module in the storefront. The button calls the action
-  `<module>.refreshGitModule.do` over XMLHttpRequest, which carries the CSRF token of the page.
-  The action requires the `jahiaForgeUploadModule` permission, and refuses a caller who neither
-  registered the module nor holds `siteAdminForgeSettings` on the site. It answers
-  `{module, versions}` on success and `{error}` with HTTP 200 on a failure, as the registration
-  does.
+- The developer who registered the module, a member who holds the role of its company, or who
+  manages the store, presses "Refresh" on the page of the module in the storefront. The button
+  calls the action `<module>.refreshGitModule.do` over XMLHttpRequest, which carries the CSRF
+  token of the page. The action passes a caller who holds `jahiaForgeManageGitModule` on the node
+  of the company of the module. It passes the developer who registered the module with
+  `jahiaForgeUploadModule`, and a caller who holds `siteAdminForgeSettings` or
+  `jahiaForgeModerateModule` on the site. On the node of a version,
+  `<version>.refreshGitModule.do`, it also validates that version again in full. It answers
+  `{module, versions, notValidated}` on success, where `notValidated` names the versions the store
+  could not validate, and `{error}` with HTTP 200 on a failure, as the registration does.
 - A process outside the store, such as the release workflow of the repository, calls the GraphQL
   mutation `forge { refreshGitModule }` with the credentials of the developer who registered the
   module, or of an administrator. The CSRF guard of Jahia refuses an action called without the
@@ -325,14 +337,16 @@ download URL of a version from the module coordinates, on the Maven proxy of the
 `/modules/mavenproxy/<siteKey>/<groupId as path>/<name>/<version>/<name>-<version>.jar`. Neither
 gives the `artifact` address of `store.json` to a visitor or to a Jahia server.
 
-The proxy resolves these coordinates to the version node of the site. When that node holds a
-`url` and an external provider serves the module, the proxy fetches the artefact from that URL
-without credentials. Otherwise it streams it from the Maven repository of the site, as before. A
-Jahia server therefore needs no change to install a git-backed module.
-
-When the version states a `sha256`, the proxy reads the artefact whole, computes its SHA-256 and
-serves it only when the two are equal. An artefact that changed since the release answers
-`502 Bad Gateway`, and the log of the store names the two values.
+The proxy resolves these coordinates, group id included, to the version node of the site. When
+that node holds a `url` and an external provider serves the module, the proxy serves the archive
+that the integrity check kept in the JCR for the `sha256` the version states, with no call to
+its host. When the store keeps none, the proxy fetches the artefact from that URL without
+credentials, reads it whole, computes its SHA-256 and serves it only when the two are equal: an
+artefact that changed since the release answers `502 Bad Gateway`, and the log of the store names
+the two values. A version that states no `sha256` answers `404`, and so does a version that is
+not public, except to the developer who registered the module and to who manages the store. For
+any other module the proxy streams from the Maven repository of the site, as before. A Jahia
+server therefore needs no change to install a git-backed module.
 
 A version reaches the public only with a `sha256`, through the integrity check of the validation
 (`validation.md`):
@@ -344,11 +358,9 @@ A version reaches the public only with a `sha256`, through the integrity check o
   the files beside them. A refresh that brings another fingerprint takes the version out of the
   public until it is approved again. With the same `sha256`, the checks of the archive that
   passed are kept, and only a store administrator approves the version again. With another
-  `sha256`, every check runs again. Disabling a version does not change its fingerprint.
-
-The proxy also serves a version that is not validated, to whoever may read the repository of the
-site: without a check when the version states no `sha256`. Such a version is not listed to the
-public.
+  `sha256`, the store rejects a version whose integrity check passed, because an archive cannot
+  change once checked, and runs every check again on a version whose integrity check never
+  passed. Disabling a version does not change its fingerprint.
 
 ## The configuration and the cache
 
@@ -358,9 +370,12 @@ repository) and the directory a fetch works in
 (`cacheDir`, under the Jahia data directory by default).
 
 The store keeps its copy of a module in the JCR, as one node of the site in the default
-workspace: `<site>/contents/git-store-data/<module>`, of the type `jnt:forgeGitCopy`. The node
-holds one archive of the files that the module uses, with the URL of the repository, the branch
-and a revision. The JCR is the same on every node of a cluster, so the copy is too.
+workspace, of the type `jnt:forgeGitCopy` and named `<groupId>.<module>`: under
+`<site>/companies/<company>/modules` for a module registered for a company, and under
+`<site>/contents/git-store-data` otherwise. The node holds one archive of the files that the
+module uses, with the URL of the repository, the branch, a revision and the status of the module.
+Its children of the type `jnt:forgeGitArtefact` hold the archive the store checked for each
+version. The JCR is the same on every node of a cluster, so the copy is too.
 
 A registration or a refresh fetches the tip of the store branch, shallow, into a folder of its
 own under `cacheDir`, reads the module, writes the copy to the JCR once the module passes the

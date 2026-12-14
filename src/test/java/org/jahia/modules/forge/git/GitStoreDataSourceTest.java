@@ -239,7 +239,7 @@ class GitStoreDataSourceTest {
         assertThat(ds.getItemByPath("/0.9.0").getProperties().get("published")).containsExactly("false");
         assertThat(ds.getItemByPath("/1.0.0").getProperties().get("published")).containsExactly("true");
         assertThat(ds.getChildren("/files")).contains("overview.svg");
-        assertThat(ds.getItemByPath("/files/overview.svg/jcr:content").getProperties().get("jcr:mimeType")).containsExactly("image/svg+xml");
+        assertThat(ds.getItemByPath("/files/overview.svg/jcr:content").getProperties().get("jcr:mimeType")).containsExactly("application/octet-stream");
     }
 
     @Test

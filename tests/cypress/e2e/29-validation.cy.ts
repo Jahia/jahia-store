@@ -1,3 +1,4 @@
+import gql from 'graphql-tag';
 import {DocumentNode} from 'graphql';
 import {createSite, createUser, deleteSite, deleteUser, grantRoles, publishAndWaitJobEnding, setNodeProperty} from '@jahia/cypress';
 import {approveVersion, setApprovalRequired, validationOf} from '../support/validation';
@@ -165,9 +166,39 @@ describe('A version is validated before it reaches the public', () => {
         });
         ValidationDashboardPage.visit(siteKey).expectInSection('rejected', moduleName, '1.1.0').record(moduleName, '1.1.0')
             .expectCheck('security', 'rejected', 'reflected XSS');
+        // The owner has no way to publish the rejected version, and a visitor does not see it.
+        cy.login(developer.username, developer.password);
+        ModulePage.visit(siteKey, moduleName).openVersions().version('1.1.0').expectPublishBlocked();
         cy.logout();
         ModulePage.visit(siteKey, moduleName).openVersions().expectAbsent('1.1.0');
         cy.apolloClient();
+    });
+
+    it('the owner of a module answers no check and invalidates no version', () => {
+        cy.login(developer.username, developer.password);
+        cy.apolloClient(developer);
+        cy.apollo({
+            mutationFile: 'graphql/mutation/forgeAnswerValidationCheck.graphql',
+            variables: {siteKey, moduleName, version: '1.1.0', check: 'security', answer: 'approved: by the owner'},
+            errorPolicy: 'all'
+        }).then(result => {
+            expect(result.errors, 'the answer of the owner is refused').to.not.be.undefined;
+        });
+        cy.apollo({
+            mutation: gql`mutation ($siteKey: String!, $moduleName: String!) {
+                forge { invalidateVersion(siteKey: $siteKey, moduleName: $moduleName, version: "1.1.0", reason: "by the owner") { status } }
+            }`,
+            variables: {siteKey, moduleName},
+            errorPolicy: 'all'
+        }).then(result => {
+            expect(result.errors, 'the invalidation of the owner is refused').to.not.be.undefined;
+        });
+        cy.login();
+        cy.apolloClient();
+        validationOf(siteKey, moduleName, '1.1.0').should(record => {
+            expect(record.checks.find(check => check.key === 'security').status).to.eq('rejected');
+            expect(record.reason || '').to.not.contain('by the owner');
+        });
     });
 
     it('the administrator invalidates a published version: it leaves the public with the reason', () => {

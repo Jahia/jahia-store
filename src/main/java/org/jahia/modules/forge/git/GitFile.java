@@ -49,8 +49,6 @@ public final class GitFile {
                 return "image/jpeg";
             case "gif":
                 return "image/gif";
-            case "svg":
-                return "image/svg+xml";
             case "webp":
                 return "image/webp";
             case "ico":

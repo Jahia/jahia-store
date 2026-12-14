@@ -107,7 +107,7 @@ public class GitRepositoryReader implements Closeable {
     public String defaultBranch() throws IOException {
         // Listed through the clone: the dumb HTTP transport walks objects and needs a local store.
         try (Git git = new Git(repository)) {
-            Map<String, Ref> refs = git.lsRemote().setRemote(url).setHeads(true).setTags(false).callAsMap();
+            Map<String, Ref> refs = git.lsRemote().setRemote(url).setHeads(true).setTags(false).setTimeout(TIMEOUT_SECONDS).callAsMap();
             Ref head = refs.get(Constants.HEAD);
             if (head != null) {
                 if (head.isSymbolic() && head.getTarget().getName().startsWith(HEADS_PREFIX)) {
@@ -138,12 +138,12 @@ public class GitRepositoryReader implements Closeable {
         RefSpec spec = new RefSpec("+" + HEADS_PREFIX + branch + ":" + local);
         try (Git git = new Git(repository)) {
             try {
-                git.fetch().setRemote(url).setRefSpecs(spec).setTagOpt(TagOpt.NO_TAGS).setDepth(1).call();
+                git.fetch().setRemote(url).setRefSpecs(spec).setTagOpt(TagOpt.NO_TAGS).setDepth(1).setTimeout(TIMEOUT_SECONDS).call();
             } catch (GitAPIException shallowFailure) {
                 // A remote that refuses a shallow fetch still answers a full one.
                 LOGGER.debug("Shallow fetch of {} refused by {}, fetching in full", spec, url);
                 try {
-                    git.fetch().setRemote(url).setRefSpecs(spec).setTagOpt(TagOpt.NO_TAGS).call();
+                    git.fetch().setRemote(url).setRefSpecs(spec).setTagOpt(TagOpt.NO_TAGS).setTimeout(TIMEOUT_SECONDS).call();
                 } catch (GitAPIException e) {
                     throw new IOException("Cannot fetch the branch " + branch + " from " + url + ": " + e.getMessage(), e);
                 }
@@ -160,6 +160,13 @@ public class GitRepositoryReader implements Closeable {
         return Repository.isValidRefName(HEADS_PREFIX + branch);
     }
 
+    /** A remote that stops answering fails a call after this time: JGit waits for ever by default. */
+    static final int TIMEOUT_SECONDS = 60;
+    /** The most the store reads of one file, and of one repository in one reading. */
+    static final long MAX_FILE_BYTES = 10L * 1024 * 1024;
+    static final long MAX_TOTAL_BYTES = 50L * 1024 * 1024;
+    private long loaded;
+
     /** The content of a file at a local ref, or null when the ref holds no such file. */
     public byte[] readFile(String ref, String path) throws IOException {
         try (RevWalk walk = new RevWalk(repository)) {
@@ -169,6 +176,16 @@ public class GitRepositoryReader implements Closeable {
                     return null;
                 }
                 ObjectLoader loader = repository.open(tree.getObjectId(0));
+                // The store keeps each file it reads in memory and in its copy of the repository.
+                if (loader.getSize() > MAX_FILE_BYTES) {
+                    throw new StoreManifestException("The file " + path + " of " + url + " passes " + (MAX_FILE_BYTES >> 20)
+                            + " MiB, the most the store reads of one file");
+                }
+                loaded += loader.getSize();
+                if (loaded > MAX_TOTAL_BYTES) {
+                    throw new StoreManifestException("The files the store reads of " + url + " pass " + (MAX_TOTAL_BYTES >> 20)
+                            + " MiB in all, the most it reads of one repository");
+                }
                 return loader.getBytes();
             }
         }

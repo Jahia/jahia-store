@@ -218,6 +218,37 @@ describe('A module read from a git repository', () => {
         cy.get('[data-git-status]').should('not.exist');
     });
 
+    it('a store developer who did not register the module refreshes it, sets its status and removes it in vain', () => {
+        const other = 'gitotherdev';
+        cy.login();
+        createUser(other, developer.password);
+        grantRoles(`/sites/${siteKey}`, ['store-developer'], other, 'USER');
+        cy.login(other, developer.password);
+        ModulePage.visit(siteKey, sampleModule.name);
+        cy.get('[data-git-refresh]').should('not.exist');
+        // The page of the module carries the CSRF token of the store, so the action itself answers.
+        const base = `/cms/render/live/en/sites/${siteKey}/contents/modules-repository/${sampleModule.name}`;
+        for (const call of ['refreshGitModule.do', 'setGitModuleStatus.do?status=supported', 'unregisterGitModule.do']) {
+            cy.window().then(win => new Cypress.Promise<string>(resolve => {
+                const xhr = new win.XMLHttpRequest();
+                xhr.open('POST', `${base}.${call}`, true);
+                xhr.setRequestHeader('Accept', 'application/json');
+                xhr.onload = () => resolve(xhr.responseText);
+                xhr.onerror = () => resolve('network error');
+                xhr.send();
+            })).should('contain', 'Only the developer who registered this module');
+        }
+
+        cy.login();
+        gitModulesOf(siteKey).should(modules => {
+            expect(modules.map(m => m.name)).to.include(sampleModule.name);
+        });
+        cy.logout();
+        ModulePage.visit(siteKey, sampleModule.name).expectStatus('community-reviewed');
+        cy.login();
+        deleteUser(other);
+    });
+
     it('a repository that fails the contract is refused with the reason', () => {
         cy.login();
         new GitRepositoryInJahia(siteKey, 'broken-module').publish({'README.md': 'No store.json here.\n'});

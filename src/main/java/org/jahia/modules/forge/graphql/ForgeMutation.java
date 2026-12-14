@@ -99,7 +99,7 @@ public class ForgeMutation {
             @GraphQLName("siteKey") @GraphQLNonNull final String siteKey,
             @GraphQLName("id") @GraphQLDescription("The id of the company to update; none to create one") final String id,
             @GraphQLName("name") @GraphQLNonNull final String name,
-            @GraphQLName("groupIds") @GraphQLDescription("The Maven group ids a member may upload modules of") final List<String> groupIds,
+            @GraphQLName("groupIds") @GraphQLDescription("The Maven group ids of the git-backed modules a member may register") final List<String> groupIds,
             @GraphQLName("groups") @GraphQLDescription("The names of the Jahia groups whose members belong to the company") final List<String> groups,
             @GraphQLName("gitUrlPrefixes") @GraphQLDescription("The prefixes of the git URLs a member may register") final List<String> gitUrlPrefixes) {
         return CompanyExtension.save(siteKey, id, name, groupIds, groups, gitUrlPrefixes);

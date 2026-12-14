@@ -138,18 +138,25 @@ public final class ValidationResult {
      * The verdict in the words of an assistant: "approved", "Not approved", "APPROVED with
      * comments", "waiting for human review", "rejected"; null when the words carry none.
      */
+    private static final String POSITIVE_WORDS = "(?:approv\\w*|accept\\w*|pass(?:ed|es)?)";
+    private static final Pattern NEGATIVE = Pattern.compile("\\b(?:reject\\w*|refus\\w*|fail\\w*|declin\\w*|den(?:y|ied|ies)\\b|"
+            + "un" + POSITIVE_WORDS + "|dis" + POSITIVE_WORDS + "|(?:not|no|never|cannot|can't|n't|without)\\s+(?:\\w+\\s+){0,2}" + POSITIVE_WORDS + ")");
+    private static final Pattern WAITING = Pattern.compile("\\b(?:review\\w*|wait\\w*)\\b");
+    private static final Pattern POSITIVE = Pattern.compile("\\b" + POSITIVE_WORDS + "\\b");
+
     static ValidationStatus verdict(String words) {
         String lower = StringUtils.trimToEmpty(words).toLowerCase(Locale.ROOT);
         if (lower.isEmpty()) {
             return null;
         }
-        if (lower.contains("reject") || lower.contains("not approved") || lower.contains("refus") || lower.contains("fail")) {
+        // A negation comes first: "not accepted", "unacceptable" and "disapproved" hold a positive word.
+        if (NEGATIVE.matcher(lower).find()) {
             return ValidationStatus.REJECTED;
         }
-        if (lower.contains("review") || lower.contains("wait")) {
+        if (WAITING.matcher(lower).find()) {
             return ValidationStatus.REVIEW;
         }
-        if (lower.contains("approv") || lower.contains("accept") || lower.contains("pass")) {
+        if (POSITIVE.matcher(lower).find()) {
             return ValidationStatus.APPROVED;
         }
         return null;

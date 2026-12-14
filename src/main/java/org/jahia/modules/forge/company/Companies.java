@@ -28,7 +28,7 @@ import org.jahia.services.usermanager.JahiaUserManagerService;
 
 /**
  * The companies of a store, kept under {@code <site>/companies}, one node each, and the two rules
- * they set: the group id of an uploaded module, and the URL of a registered git repository. A
+ * they set: the group id and the URL of a registered git repository. A
  * group of a company holds the role {@value #ROLE} on the node of the company.
  */
 public final class Companies {

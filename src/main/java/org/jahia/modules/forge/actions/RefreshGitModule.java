@@ -131,11 +131,12 @@ public class RefreshGitModule extends Action {
                 validationService.request(artifact, username);
             }
         }
-        validationService.requestMissing(artifacts, username);
+        final List<String> notValidated = validationService.requestMissing(artifacts, username);
         CacheHelper.flushOutputCachesForPath(renderContext.getSite().getPath(), true);
         LOGGER.info("RefreshGitModule: {} refreshed the git-backed module {}: {} versions", username, name, reading.getVersions().size());
+        // The versions the store could not validate stay out of the public: the answer names them.
         return new ActionResult(HttpServletResponse.SC_OK, null,
-                new JSONObject().put("module", name).put("versions", reading.getVersions().size()));
+                new JSONObject().put("module", name).put("versions", reading.getVersions().size()).put("notValidated", notValidated));
     }
 
     /** Thrown when the caller is none of those who manage a git-backed module. */
@@ -150,6 +151,18 @@ public class RefreshGitModule extends Action {
      */
     static GitStoreDataSource managedDataSource(RenderContext renderContext, JCRSessionWrapper session, JCRNodeWrapper module)
             throws RepositoryException, NotOwnerException {
+        final Registration registration = managedRegistration(renderContext, session, module);
+        return registration == null ? null : registration.dataSource;
+    }
+
+    /** True when the module has a registration, mounted or not, that the caller manages; the same checks as {@link #managedDataSource}. */
+    static boolean managesRegistration(RenderContext renderContext, JCRSessionWrapper session, JCRNodeWrapper module)
+            throws RepositoryException, NotOwnerException {
+        return managedRegistration(renderContext, session, module) != null;
+    }
+
+    private static Registration managedRegistration(RenderContext renderContext, JCRSessionWrapper session, JCRNodeWrapper module)
+            throws RepositoryException, NotOwnerException {
         final JCRNodeWrapper repository = module.getParent();
         final String name = module.getName();
         final String username = session.getUser().getUsername();
@@ -161,7 +174,7 @@ public class RefreshGitModule extends Action {
                     : new Registration(GitModuleRegistrations.registeredBy(mount), GitModuleRegistrations.dataSourceOf(mount),
                     mount.hasProperty(GitStoreProviderFactory.P_COMPANY) ? mount.getProperty(GitStoreProviderFactory.P_COMPANY).getString() : null);
         });
-        if (registration == null || registration.dataSource == null) {
+        if (registration == null) {
             return null;
         }
         // Who holds the role of the company on its node manages the modules of the company.
@@ -176,7 +189,7 @@ public class RefreshGitModule extends Action {
             LOGGER.warn("{} is not the developer who registered {} ({})", username, name, registration.registeredBy);
             throw new NotOwnerException();
         }
-        return registration.dataSource;
+        return registration;
     }
 
     /** What the system session reads of the mount point: who registered it, and its data source once mounted. */

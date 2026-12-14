@@ -1,3 +1,4 @@
+import gql from 'graphql-tag';
 import {createSite, createUser, deleteSite, deleteUser, getNodeByPath, grantRoles, publishAndWaitJobEnding} from '@jahia/cypress';
 import {GitModule, GitRepositoryInJahia, proxyUrl, publishArtefact, storeBranchSetting, storeFiles, unregisterGitModule} from '../support/gitStore';
 import {answerCheck, approveVersion, setApprovalRequired, validationOf} from '../support/validation';
@@ -141,6 +142,32 @@ describe('Integrity of the archives of a git-backed module', () => {
             .its('data.jcr.nodeByPath.properties.0.value').should('eq', firstSha256);
         getNodeByPath(`/sites/${siteKey}/contents/git-store-data/${checkedModule.groupId}.${checkedModule.name}/1.2.0`, [], 'en', [], 'EDIT', {errorPolicy: 'all', fetchPolicy: 'no-cache'})
             .its('data.jcr.nodeByPath').should('not.exist');
+
+        // The host loses the archive: the store still serves the one it kept.
+        const hosted = `/sites/${siteKey}/files/artefacts/cy-checked-module-first.jar`;
+        for (const workspace of ['EDIT', 'LIVE']) {
+            cy.apollo({
+                mutation: gql`mutation ($path: String!, $workspace: Workspace!) { jcr(workspace: $workspace) { deleteNode(pathOrId: $path) } }`,
+                variables: {path: hosted, workspace}
+            });
+        }
+
+        cy.request({url: `/files/live${hosted}`, failOnStatusCode: false}).its('status').should('eq', 404);
+        cy.logout();
+        cy.request(proxyUrl(siteKey, checkedModule, '1.0.0')).its('body').should('eq', firstArchive);
+    });
+
+    it('the store serves no archive of a version that is not public, of one that states no SHA-256, or under another group id', () => {
+        // A visitor gets no archive of a rejected version.
+        cy.logout();
+        cy.request({url: proxyUrl(siteKey, checkedModule, '1.2.0'), failOnStatusCode: false}).its('status').should('eq', 404);
+        cy.request({url: proxyUrl(siteKey, checkedModule, '1.1.0'), failOnStatusCode: false}).its('status').should('eq', 404);
+        // The coordinates name the module in full: the approved version is not served under another group id.
+        cy.request({url: proxyUrl(siteKey, {...checkedModule, groupId: 'x.y'}, '1.0.0'), failOnStatusCode: false})
+            .its('status').should('not.eq', 200);
+        // The store relays nothing it cannot check, to an administrator either.
+        cy.login();
+        cy.request({url: proxyUrl(siteKey, checkedModule, '1.1.0'), failOnStatusCode: false}).its('status').should('eq', 404);
     });
 
     it('a version that changes its archive after its validation is rejected, until it states the checked archive again', () => {

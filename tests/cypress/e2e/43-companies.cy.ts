@@ -5,6 +5,7 @@ import {GitModule, GitRepositoryInJahia, gitModulesOf, storeBranchSetting, store
 import {MyModulesPage} from '../page-object/MyModulesPage';
 import {ModulePage} from '../page-object/ModulePage';
 import {ValidationDashboardPage} from '../page-object/ValidationDashboardPage';
+import {answerCheck, validationOf} from '../support/validation';
 
 /**
  * The companies of a store (docs/companies.md): an administrator of the store settings names a
@@ -43,8 +44,8 @@ describe('The companies of a store', () => {
         }
     `;
     const aclQuery = gql`
-        query ($path: String!) {
-            jcr {
+        query ($path: String!, $workspace: Workspace = EDIT) {
+            jcr(workspace: $workspace) {
                 nodeByPath(path: $path) {
                     primaryNodeType {
                         name
@@ -245,7 +246,7 @@ describe('The companies of a store', () => {
         // The data of the module is in the folder of the company, and nowhere else.
         getNodeByPath(`/sites/${siteKey}/companies/cypress-company/modules/${gitModule.groupId}.${gitModule.name}`, ['gitUrl'], 'en', [], 'EDIT', {fetchPolicy: 'no-cache'})
             .its('data.jcr.nodeByPath.properties.0.value').should('eq', repository.url());
-        getNodeByPath(`/sites/${siteKey}/contents/git-store-data/${gitModule.name}`, [], 'en', [], 'EDIT', {errorPolicy: 'all', fetchPolicy: 'no-cache'})
+        getNodeByPath(`/sites/${siteKey}/contents/git-store-data/${gitModule.groupId}.${gitModule.name}`, [], 'en', [], 'EDIT', {errorPolicy: 'all', fetchPolicy: 'no-cache'})
             .its('data.jcr.nodeByPath').should('not.exist');
         // So are the validation records of its versions, in both workspaces.
         for (const workspace of ['EDIT', 'LIVE'] as const) {
@@ -279,7 +280,33 @@ describe('The companies of a store', () => {
                 expect(values.status).to.eq('rejected');
                 expect(values.reason).to.contain('The company Cypress Company does not allow the group id com.elsewhere.modules');
             });
-        unregisterGitModule(siteKey, foreignGitModule.name);
+        // The rule of the company holds: an answer to a check does not lift the rejection.
+        answerCheck({siteKey, moduleName: foreignGitModule.name, version: '1.0.0', check: 'version', answer: 'approved: looks fine'});
+        validationOf(siteKey, foreignGitModule.name, '1.0.0').should(record => {
+            expect(record.status).to.eq('rejected');
+            expect(record.reason).to.contain('does not allow the group id');
+        });
+        // The member holds the role of the company and no role of the store: they remove their module themselves.
+        cy.login(member.username, member.password);
+        ModulePage.visit(siteKey, foreignGitModule.name).removeFromStore();
+        cy.login();
+        gitModulesOf(siteKey).should(modules => {
+            expect(modules.map(m => m.name)).to.not.include(foreignGitModule.name);
+        });
+        getNodeByPath(`${folder}/${foreignGitModule.groupId}.${foreignGitModule.name}`, [], 'en', [], 'EDIT', {errorPolicy: 'all', fetchPolicy: 'no-cache'})
+            .its('data.jcr.nodeByPath').should('not.exist');
+    });
+
+    it('a member of the company refreshes a module of the company, on the node of the module', () => {
+        cy.login(member.username, member.password);
+        cy.intercept('POST', `**/modules-repository/${gitModule.name}.refreshGitModule.do`).as('refreshModule');
+        ModulePage.visit(siteKey, gitModule.name).refreshFromGit();
+        cy.get('@refreshModule').then(interception => {
+            const call = interception as unknown as {response: {statusCode: number; body: {module?: string; error?: string}}};
+            expect(call.response.statusCode).to.eq(200);
+            expect(call.response.body.error, 'the action answers no error').to.be.undefined;
+            expect(call.response.body.module).to.eq(gitModule.name);
+        });
     });
 
     it('the refresh of a version is an action on the node of the version', () => {
@@ -308,6 +335,25 @@ describe('The companies of a store', () => {
         for (const workspace of ['EDIT', 'LIVE'] as const) {
             getNodeByPath(`/sites/${siteKey}/companies/cypress-company/modules/${gitModule.groupId}.${gitModule.name}`, [], 'en', [], workspace, {errorPolicy: 'all', fetchPolicy: 'no-cache'})
                 .its('data.jcr.nodeByPath').should('not.exist');
+        }
+    });
+
+    it('a group that leaves the company loses its role on the company and on its folder', () => {
+        cy.login();
+        cy.apollo({
+            mutation: gql`mutation ($siteKey: String!) {
+                forge { saveCompany(siteKey: $siteKey, id: "cypress-company", name: "Cypress Company", groupIds: ["org.example.company"], groups: [], gitUrlPrefixes: []) { id } }
+            }`,
+            variables: {siteKey}
+        });
+        for (const workspace of ['EDIT', 'LIVE'] as const) {
+            for (const path of [`/sites/${siteKey}/companies/cypress-company`, `/sites/${siteKey}/companies/cypress-company/modules`]) {
+                cy.apollo({query: aclQuery, variables: {path, workspace}, fetchPolicy: 'no-cache'})
+                    .its('data.jcr.nodeByPath.acl.aclEntries').should(entries => {
+                        const direct = (entries as {inherited: boolean; principal: {name: string}}[]).filter(e => !e.inherited).map(e => e.principal.name);
+                        expect(direct, `${workspace} ${path}`).to.not.include(group);
+                    });
+            }
         }
     });
 
