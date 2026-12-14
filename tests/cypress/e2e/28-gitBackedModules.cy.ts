@@ -207,6 +207,17 @@ describe('A module read from a git repository', () => {
         Catalogue.of(siteKey).expectVersions(sampleModule.name, ['2.0.0', '1.1.0', '1.0.0']);
     });
 
+    it('the developer sets the status of the module, which the store keeps and a refresh does not change', () => {
+        cy.login(developer.username, developer.password);
+        const page = ModulePage.visit(siteKey, sampleModule.name).expectStatus('community');
+        page.setGitStatus('community-reviewed').expectStatus('community-reviewed');
+        page.refreshFromGit().expectStatus('community-reviewed');
+        // A visitor sees the status, and has no control to change it.
+        cy.logout();
+        ModulePage.visit(siteKey, sampleModule.name).expectStatus('community-reviewed');
+        cy.get('[data-git-status]').should('not.exist');
+    });
+
     it('a repository that fails the contract is refused with the reason', () => {
         cy.login();
         new GitRepositoryInJahia(siteKey, 'broken-module').publish({'README.md': 'No store.json here.\n'});

@@ -197,7 +197,7 @@ The data source serves one module per registration. The root of the provider is 
 | `j:tagList` | `tags` |
 | `codeRepository` | The URL of the repository. |
 | `published` | `true`. A git-backed module is published by its registration. |
-| `status` | `community`. |
+| `status` | The status the store keeps for the module, `community` until one is set. |
 | `supportedByJahia`, `reviewedByJahia` | `false`. |
 
 | Property of `jnt:forgeModuleVersion` | Source |
@@ -307,6 +307,15 @@ once approved. Two entry points trigger a refresh:
 
   The mutation answers `true`, `false` when the module is not a git-backed module, and an error
   that names the cause when the repository cannot be read.
+
+## The status
+
+The status of a module belongs to the store, and no field of `store.json` sets it. The node of a
+git-backed module is read-only, so the store keeps the status on the node that holds its copy of
+the module, in the property `status`, and serves it as the status of the module. The action
+`setGitModuleStatus`, on the node of the module, sets it to one of the module statuses of the
+store, `contents/module-statuses`. Its caller is one of those who refresh the module. A refresh
+keeps the status.
 
 ## Downloads
 

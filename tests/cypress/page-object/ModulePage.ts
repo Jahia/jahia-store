@@ -105,6 +105,18 @@ export class ModulePage {
     }
 
     /** Press "Refresh from git" and wait for the page to reload with the new reading. */
+    /** Choose a status for a git-backed module; the page reloads with the status. */
+    setGitStatus(status: string): ModulePage {
+        this.waitForReload(() => cy.get('[data-git-status-ready="true"] [data-git-status]', {timeout: 20000}).select(status));
+        return this;
+    }
+
+    /** The status badge of the module. */
+    expectStatus(status: string): ModulePage {
+        cy.get(`[data-status="${status}"]`, {timeout: 20000}).should('exist');
+        return this;
+    }
+
     refreshFromGit(): ModulePage {
         this.waitForReload(() => cy.get('[data-git-refresh-ready="true"] [data-git-refresh]', {timeout: 20000}).click());
         return this;

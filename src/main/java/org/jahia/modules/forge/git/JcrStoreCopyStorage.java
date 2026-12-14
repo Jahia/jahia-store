@@ -29,6 +29,7 @@ public class JcrStoreCopyStorage implements StoreCopyStorage {
     static final String P_GIT_URL = "gitUrl";
     static final String P_BRANCH = "branch";
     public static final String P_MODULE = "moduleName";
+    static final String P_STATUS = "status";
 
     /** The folder of a company that holds the data of its modules, under the node of the company. */
     public static final String COMPANY_FOLDER = "modules";
@@ -183,6 +184,27 @@ public class JcrStoreCopyStorage implements StoreCopyStorage {
             node.setProperty(P_REVISION, revision);
             node.setProperty(P_GIT_URL, copy.getUrl());
             node.setProperty(P_BRANCH, copy.getBranch());
+            session.save();
+            return null;
+        });
+    }
+
+    @Override
+    public String status() throws IOException {
+        return inSystemSession(session -> {
+            String path = locate(session, siteKey, moduleName);
+            return path != null && session.getNode(path).hasProperty(P_STATUS) ? session.getNode(path).getProperty(P_STATUS).getString() : null;
+        });
+    }
+
+    @Override
+    public void setStatus(String status) throws IOException {
+        inSystemSession(session -> {
+            String path = locate(session, siteKey, moduleName);
+            if (path == null) {
+                throw new RepositoryException("The store keeps no copy of " + moduleName);
+            }
+            session.getNode(path).setProperty(P_STATUS, status);
             session.save();
             return null;
         });

@@ -23,6 +23,7 @@
  */
 package org.jahia.modules.forge.git;
 
+import java.util.Objects;
 import java.io.File;
 import java.io.IOException;
 import java.time.Instant;
@@ -116,11 +117,14 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
         private final GitModule module;
         private final String[] categoryIds;
         private final String revision;
+        /** The status the store keeps for the module; null for the status of a new module. */
+        private final String status;
 
-        private Reading(GitModule module, String[] categoryIds, String revision) {
+        private Reading(GitModule module, String[] categoryIds, String revision, String status) {
             this.module = module;
             this.categoryIds = categoryIds;
             this.revision = revision;
+            this.status = status;
         }
     }
 
@@ -207,6 +211,22 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
         return read(true);
     }
 
+    /**
+     * Keep a status for the module, the name of a module status of the store, and serve it from now
+     * on. The node of the module is read-only, so the status lives with the copy of the module.
+     */
+    public void setStatus(String status) throws IOException {
+        synchronized (loadLock) {
+            storage.setStatus(status);
+            read(false);
+        }
+    }
+
+    /** The status the module is served with. */
+    public String status() throws RepositoryException {
+        return StringUtils.defaultIfBlank(reading().status, STATUS_COMMUNITY);
+    }
+
     /** Read the module, from the remote or from the copy that the store keeps of it. */
     private GitModule read(boolean fromRemote) throws IOException {
         synchronized (loadLock) {
@@ -225,7 +245,7 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
                     }
                     loaded = GitModuleLoader.read(copy, filesBaseUrl);
                 }
-                snapshot.set(new Reading(loaded, categoryIds(loaded), copy.revision()));
+                snapshot.set(new Reading(loaded, categoryIds(loaded), copy.revision(), storage.status()));
                 lastRevisionCheck = System.currentTimeMillis();
                 lastFailure = 0;
                 return loaded;
@@ -294,7 +314,7 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
         lastRevisionCheck = now;
         try {
             String stored = storage.revision();
-            return stored != null && !stored.equals(reading.revision);
+            return stored != null && (!stored.equals(reading.revision) || !Objects.equals(storage.status(), reading.status));
         } catch (IOException e) {
             LOGGER.debug("Cannot read the revision of the copy of {}: {}", url, e.getMessage());
             return false;
@@ -470,7 +490,7 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
         properties.put("supportedByJahia", FALSE);
         properties.put("reviewedByJahia", FALSE);
         properties.put("downloadCount", single("0"));
-        properties.put("status", single(STATUS_COMMUNITY));
+        properties.put("status", single(StringUtils.defaultIfBlank(reading.status, STATUS_COMMUNITY)));
         properties.put("codeRepository", single(module.getRepositoryUrl()));
         putIfPresent(properties, "authorURL", manifest.getAuthorUrl());
         putIfPresent(properties, "authorEmail", manifest.getAuthorEmail());

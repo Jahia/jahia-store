@@ -245,6 +245,9 @@
  - revision (string) indexed=no
  - gitUrl (string) indexed=no
  - branch (string) indexed=no
+ // The status of the module, the name of a module status of the store. The node of a git-backed
+ // module is read-only, so the store keeps the status here and serves it as the status of the module.
+ - status (string) indexed=no
  + * (jnt:forgeGitArtefact) = jnt:forgeGitArtefact
  // The validation records of a module whose data is in the folder of a company.
  + validations (jnt:forgeValidationFolder) = jnt:forgeValidationFolder
