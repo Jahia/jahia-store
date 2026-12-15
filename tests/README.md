@@ -38,7 +38,7 @@ Then run the tests as described below.
 
 Jahia downloads the modules from the Jahia Nexus and from `store.jahia.com`, so the Jahia container needs access to both hosts.
 
-A run that is killed during the spec can leave the modules installed and TOTP enforced. `restoreNeutralMfaPolicy` of `cypress/support/mfa.ts` covers that case.
+A run that is killed during the spec can leave the modules installed and TOTP enforced. `restoreNeutralMfaPolicy` of `cypress/support/mfa.ts` then resets the MFA policy at the start of each spec file. The modules stay installed until a complete run of the spec uninstalls them.
 
 ## Run all in Docker
 
