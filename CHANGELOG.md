@@ -15,8 +15,9 @@
 ### Added
 
 - **Module statuses are content of each store.** A store keeps its statuses, in order, in
-  *contents/module-statuses*: one *Module status* per value, with a title, a short definition and a rich-text
-  definition. An administrator edits, translates, reorders or adds a status in jContent, with no release. The
+  *contents/module-statuses*: one *Module status* per value, with a title, a rich-text short definition and a
+  rich-text definition. The short definition can link to the page that defines the statuses. An administrator
+  edits, translates, reorders or adds a status in jContent, with no release. The
   status field of a module offers the statuses of its store, labeled by their titles.
 - **Community (reviewed) status.** A module can take the status `community-reviewed`.
 
