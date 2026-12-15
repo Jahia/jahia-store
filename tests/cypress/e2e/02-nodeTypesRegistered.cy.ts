@@ -111,8 +111,7 @@ describe('Module statuses of a store', () => {
     });
 
     it('gives a new store French texts of its own, not the English ones', () => {
-        const summaries = (language: string) => cy.apollo({query: getModuleStatuses, variables: {listPath, workspace: 'LIVE', language}})
-            .its('data.jcr.nodeByPath.children.nodes')
+        const summaries = (language: string) => statusesIn('LIVE', language)
             .then((nodes: Status[]) => nodes.flatMap(n => [n.summary.value, n.definition.value]));
         summaries('en').then(en => {
             summaries('fr').should(fr => expect(fr.filter((summary, i) => summary === en[i])).to.be.empty);
