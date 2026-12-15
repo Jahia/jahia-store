@@ -157,9 +157,15 @@ describe('JAHIACOM-1752 — sign-in through the MFA page when TOTP is enforced',
     /** TOTP counter of the test runner: the number of the current 30 s window. */
     const totpWindow = () => Math.floor(Date.now() / 1000 / TOTP_WINDOW_SECONDS);
 
+    /**
+     * Waits for the home page of the signed-in user, after a sign-in that navigates on its own.
+     * The first command stands alone on purpose. The error logger of @jahia/cypress adds
+     * commands when a page loads: they would run between a query and its `should`, and the
+     * assertion would then read their result. The sign-in page has no account name.
+     */
     const expectSignedInOnHome = () => {
-        cy.location('pathname', {timeout: TIMEOUT_MS}).should('eq', home);
-        cy.get('header [data-account-name]', {timeout: TIMEOUT_MS}).should('contain', STAFF);
+        cy.contains('header [data-account-name]', STAFF, {timeout: TIMEOUT_MS});
+        cy.location('pathname').should('eq', home);
     };
 
     before(() => {
