@@ -168,6 +168,8 @@ describe('Module statuses of a store', () => {
             runPatch().should('equal', 'RAN');
             statusesIn('EDIT', 'en').should((nodes: Status[]) =>
                 expect(nodes.map(n => n.name)).to.deep.equal(statuses.filter(s => s !== 'legacy')));
+            // The patch publishes no list that it did not create, so the deletion stays a draft.
+            statusesIn('LIVE', 'en').should((nodes: Status[]) => expect(nodes.map(n => n.name)).to.deep.equal(statuses));
         });
     });
 });

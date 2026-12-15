@@ -1,6 +1,7 @@
 // Runs again the patch 01-moduleStatuses that the deployed jahia-store-template ships, on a thread with no current
 // user, as at a module start, so a status reaches the live workspace only through the publication of the patch.
-// Result: "RAN", "PATCH_ERROR=..." with the errors that the patch logged, or "SCRIPT_ERROR=..." on failure.
+// Result: "RAN", "PATCH_ERROR=..." with the errors that the patch logged or a user that it left on the thread, or
+// "SCRIPT_ERROR=..." on failure.
 import org.jahia.osgi.FrameworkService
 import org.jahia.services.content.JCRSessionFactory
 import org.osgi.framework.Bundle
@@ -26,6 +27,9 @@ try {
     def patch = bundle.getEntry('META-INF/patches/groovy/01-moduleStatuses.started.groovy').getText('UTF-8')
     sessionFactory.setCurrentUser(null)
     new GroovyShell(getClass().getClassLoader(), new Binding([log: patchLog])).evaluate(patch)
+    if (sessionFactory.getCurrentUser() != null) {
+        errors << 'the patch left a user on the thread'
+    }
     result = errors ? 'PATCH_ERROR=' + errors.join(' | ') : 'RAN'
 } catch (Throwable t) {
     result = 'SCRIPT_ERROR=' + t.getClass().getName() + ': ' + t.getMessage()
