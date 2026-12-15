@@ -184,6 +184,45 @@ describe('Storefront read views (JS module)', () => {
         });
     });
 
+    it('defines each status of the Status filter in a tooltip, and the Status label in one that links to the status page', () => {
+        cy.visit(homeRender);
+        // A status box is described by its tooltip, which holds the short definition and its link.
+        cy.get('[data-forge-filter] input[name="status"][value="community-reviewed"]', {timeout: 20000})
+            .invoke('attr', 'aria-describedby')
+            .then(id => cy.get(`[id="${id}"][data-status-tip-body]`))
+            .should('contain.text', 'Reviewed by Jahia and safe to use in production.')
+            .find('a')
+            .should('have.attr', 'href')
+            .and('include', '/home/module-statuses.html#status-community-reviewed');
+        cy.get('[data-forge-filter] input[name="status"]').each($box => {
+            expect($box.attr('aria-describedby'), `the tooltip of ${$box.val()}`).to.not.be.empty;
+        });
+        // The Status label names the group of boxes, and its tooltip links to the page that defines the statuses.
+        cy.get('[data-forge-filter] fieldset')
+            .invoke('attr', 'aria-labelledby')
+            .then(id => cy.get(`[id="${id}"]`))
+            .should('have.text', 'Status')
+            .closest('[data-status-tip]')
+            .find('[data-status-guide-tip-link]')
+            .should('have.attr', 'href')
+            .and('include', '/home/module-statuses.html');
+    });
+
+    it('opens the tooltip of a status box on focus, and closes it on Escape', () => {
+        cy.visit(homeRender);
+        cy.get('[data-forge-filter][data-tips-ready]', {timeout: 20000});
+        cy.get('[data-forge-filter] input[name="status"][value="labs"]').as('labs')
+            .invoke('attr', 'aria-describedby')
+            .then(id => cy.get(`[id="${id}"]`).as('tip'));
+        cy.get('@tip').should('not.be.visible');
+        cy.get('@labs').focus();
+        cy.get('@tip').should('be.visible').and('contain.text', 'A Jahia proof of concept');
+        cy.get('@labs').type('{esc}');
+        cy.get('@tip').should('not.be.visible');
+        // The box keeps the focus, and the filter still works from the keyboard.
+        cy.focused().should('have.attr', 'value', 'labs');
+    });
+
     it('shows a loading indicator while applying a filter', () => {
         cy.visit(homeRender);
         // The bar is global header chrome, hidden until a filter/search/pagination navigation starts.
@@ -358,13 +397,44 @@ describe('Storefront read views (JS module)', () => {
         });
     });
 
-    it('defines the status on its badge, and links the badge to the status page', () => {
+    it('defines the status in the tooltip of its badge, with a link to the section of the status', () => {
         cy.visit(detailRender);
+        // The badge is a button, not a link: its tooltip holds the link.
         cy.get('[data-detail] > header [data-status]', {timeout: 20000})
             .should('contain.text', 'Supported')
-            .and('have.attr', 'data-tooltip', 'Officially supported by Jahia. The support team helps you with any issue.')
-            .and('have.attr', 'href')
+            .and('match', 'button')
+            .and('have.attr', 'aria-describedby', 'detail-status-summary');
+        cy.get('[data-detail] > header [data-status]').should('not.have.attr', 'href');
+        cy.get('#detail-status-summary')
+            .should('contain.text', 'Officially supported by Jahia. The support team helps you with any issue.')
+            .find('a')
+            .should('have.attr', 'href')
             .and('include', '/home/module-statuses.html#status-supported');
+    });
+
+    it('lets a keyboard user reach the link of the badge tooltip, and Escape close the tooltip', () => {
+        cy.visit(detailRender);
+        cy.get('[data-detail][data-tips-ready]', {timeout: 20000});
+        cy.get('#detail-status-summary').should('not.be.visible');
+        cy.get('[data-detail] > header [data-status]').focus();
+        cy.get('#detail-status-summary').should('be.visible');
+        cy.get('#detail-status-summary a').focus();
+        cy.get('#detail-status-summary').should('be.visible');
+        cy.focused().type('{esc}');
+        cy.get('#detail-status-summary').should('not.be.visible');
+        // The focus goes back from the hidden link to the badge.
+        cy.focused().should('have.attr', 'aria-describedby', 'detail-status-summary');
+    });
+
+    it('opens the badge tooltip on a tap, and leads its link to the section of the status', () => {
+        cy.visit(detailRender);
+        cy.get('[data-detail][data-tips-ready]', {timeout: 20000});
+        cy.get('[data-detail] > header [data-status]').click();
+        cy.get('#detail-status-summary').should('be.visible');
+        cy.get('#detail-status-summary a').click();
+        cy.location('pathname').should('include', '/home/module-statuses.html');
+        cy.location('hash').should('equal', '#status-supported');
+        cy.get('#status-supported', {timeout: 20000}).should('contain.text', 'Supported');
     });
 
     describe('when an administrator edits a status of the store', () => {
