@@ -150,7 +150,7 @@ describe('Module statuses of a store', () => {
             cy.executeGroovy('groovy/runModuleStatusPatch.groovy', {})
                 .then(result => (typeof result === 'string' ? result : JSON.stringify(result)));
 
-        it('gives a store with no status list the live statuses, with their texts in each language', () => {
+        it('gives a store with no status list the live statuses, with their texts in each language, and no list to another site', () => {
             ['LIVE', 'EDIT'].forEach(workspace =>
                 cy.apollo({mutation: deleteNodeInWorkspace, variables: {workspace, pathOrId: listPath}}));
             // A failed delete still yields from cy.apollo, so check that the list is gone before the patch runs.
@@ -159,6 +159,8 @@ describe('Module statuses of a store', () => {
                     .its('data.jcr.nodeByPath').should('not.exist'));
             runPatch().should('equal', 'RAN');
             ['en', 'fr'].forEach(expectLiveStatusesWithTexts);
+            cy.apollo({query: getModuleStatuses, variables: {listPath: '/sites/systemsite/contents/module-statuses', workspace: 'EDIT', language: 'en'}})
+                .its('data.jcr.nodeByPath').should('not.exist');
         });
 
         it('leaves the status list of a store as it is', () => {
