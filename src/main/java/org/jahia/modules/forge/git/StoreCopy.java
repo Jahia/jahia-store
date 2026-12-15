@@ -133,8 +133,13 @@ public final class StoreCopy implements GitModuleLoader.Source {
         if (meta.getProperty(META_URL) == null || meta.getProperty(META_BRANCH) == null || meta.getProperty(META_TIP_DATE) == null) {
             throw new IOException("Not a copy of the store data of a repository");
         }
-        StoreCopy copy = new StoreCopy(meta.getProperty(META_URL), meta.getProperty(META_BRANCH),
-                Instant.ofEpochSecond(Long.parseLong(meta.getProperty(META_TIP_DATE))));
+        final long tipDate;
+        try {
+            tipDate = Long.parseLong(meta.getProperty(META_TIP_DATE).trim());
+        } catch (NumberFormatException e) {
+            throw new IOException("Not a copy of the store data of a repository: its date is not a number", e);
+        }
+        StoreCopy copy = new StoreCopy(meta.getProperty(META_URL), meta.getProperty(META_BRANCH), Instant.ofEpochSecond(tipDate));
         copy.files.putAll(files);
         return copy;
     }

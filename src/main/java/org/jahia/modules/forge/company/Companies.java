@@ -319,14 +319,15 @@ public final class Companies {
     public static Membership placement(String siteKey, String username, String group, String url) throws RepositoryException {
         List<Membership> mine = memberships(siteKey, username);
         Membership chosen = null;
-        if (StringUtils.isNotBlank(group)) {
+        String named = StringUtils.trimToNull(group);
+        if (named != null) {
             for (Membership membership : mine) {
-                if (membership.getGroup().equals(group.trim())) {
+                if (membership.getGroup().equals(named)) {
                     chosen = membership;
                 }
             }
             if (chosen == null) {
-                throw new IllegalArgumentException("The user " + username + " belongs to no group " + group.trim() + " that a company of the store names.");
+                throw new IllegalArgumentException("The user " + username + " belongs to no group " + named + " that a company of the store names.");
             }
         } else if (mine.size() == 1) {
             chosen = mine.get(0);
