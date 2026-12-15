@@ -170,14 +170,17 @@ describe('Storefront read views (JS module)', () => {
             .should('contain.text', 'Community (reviewed)');
     });
 
-    it('links the Status filter to the page that defines each status', () => {
+    it('leads from the tooltip of the Status label to the page that defines each status', () => {
         cy.visit(homeRender);
-        // The seed of the template set holds a page on the "statuses" template, and the filter links to it.
-        cy.get('[data-forge-filter] [data-status-guide-link]', {timeout: 20000})
-            .should('contain.text', 'What the statuses mean')
+        // The seed of the template set holds a Module statuses page, and the tooltip of the Status label links to it.
+        cy.get('[data-forge-filter][data-tips-ready]', {timeout: 20000});
+        cy.get('[data-forge-filter] legend [data-tip-toggle]').focus();
+        cy.get('[data-forge-filter] [data-status-guide-tip-link]')
+            .should('be.visible')
+            .and('contain.text', 'The Module statuses page gives the long definition of each status.')
             .and('have.attr', 'href')
             .and('include', '/home/module-statuses.html');
-        cy.get('[data-forge-filter] [data-status-guide-link]').click();
+        cy.get('[data-forge-filter] [data-status-guide-tip-link]').click();
         cy.get('[data-status-guide]', {timeout: 20000}).within(() => {
             cy.get('#status-community-reviewed')
                 .should('contain.text', 'Community (reviewed)')
