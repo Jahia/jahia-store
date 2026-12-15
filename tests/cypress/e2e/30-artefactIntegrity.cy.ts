@@ -4,6 +4,7 @@ import {GitModule, GitRepositoryInJahia, proxyUrl, publishArtefact, storeBranchS
 import {answerCheck, approveVersion, setApprovalRequired, validationOf} from '../support/validation';
 import {MyModulesPage} from '../page-object/MyModulesPage';
 import {ModulePage} from '../page-object/ModulePage';
+import {ValidationDashboardPage} from '../page-object/ValidationDashboardPage';
 import {Catalogue} from '../page-object/Catalogue';
 
 /**
@@ -280,5 +281,13 @@ describe('Integrity of the archives of a git-backed module', () => {
         answerCheck({siteKey, moduleName: checkedModule.name, version: '1.0.0', check: 'version', answer: 'approved: notes read'});
         cy.logout();
         Catalogue.of(siteKey).expectVersions(checkedModule.name, ['1.0.0']);
+    });
+
+    it('an administrator sets the status of the module on the validation dashboard', () => {
+        cy.login();
+        ValidationDashboardPage.visit(siteKey)
+            .setStatus(checkedModule.name, 'community-reviewed')
+            .expectStatus(checkedModule.name, 'community-reviewed');
+        ModulePage.visit(siteKey, checkedModule.name).expectStatus('community-reviewed');
     });
 });

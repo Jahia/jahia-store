@@ -32,6 +32,18 @@ export class ValidationDashboardPage {
         return this;
     }
 
+    /** Choose the status of a git-backed module beside its name; the page reloads with the status. */
+    setStatus(moduleName: string, status: string): ValidationDashboardPage {
+        waitForReload(() => cy.get(`[data-validation-module="${moduleName}"] [data-git-status-ready="true"] [data-git-status]`, {timeout: 20000})
+            .select(status));
+        return this;
+    }
+
+    expectStatus(moduleName: string, status: string): ValidationDashboardPage {
+        cy.get(`[data-validation-module="${moduleName}"] [data-git-status]`, {timeout: 20000}).should('have.value', status);
+        return this;
+    }
+
     record(moduleName: string, version: string): DashboardRecord {
         return new DashboardRecord(moduleName, version);
     }
