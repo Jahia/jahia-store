@@ -158,6 +158,19 @@
             <version>0.29.0</version>
             <scope>compile</scope>
         </dependency>
+        <!-- A table and a heading that a link of the page targets, as GitHub shows a README. -->
+        <dependency>
+            <groupId>org.commonmark</groupId>
+            <artifactId>commonmark-ext-gfm-tables</artifactId>
+            <version>0.29.0</version>
+            <scope>compile</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.commonmark</groupId>
+            <artifactId>commonmark-ext-heading-anchor</artifactId>
+            <version>0.29.0</version>
+            <scope>compile</scope>
+        </dependency>
         <!-- Unit tests for the pure security/validation logic (no Jahia container needed). -->
         <dependency>
             <groupId>org.junit.jupiter</groupId>

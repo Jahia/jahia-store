@@ -155,7 +155,9 @@ itself, as a Markdown viewer resolves them:
 - A file of the folder of the release notes of a version is served beside that version, so the
   notes of each version belong in a folder of their own, such as `store/1.2.0/notes.md`.
 
-A bare URL in a Markdown file is a link. Raw HTML is shown as text and never rendered.
+A bare URL in a Markdown file is a link. A table, a link to a heading of the same file and an
+alert of GitHub, such as `> [!NOTE]`, show as GitHub shows them. Raw HTML is shown as text and
+never rendered, except a line break, `<br>`, and a named anchor, `<a name="…"></a>`.
 
 ### The refusals
 
