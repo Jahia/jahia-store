@@ -8,7 +8,7 @@
  *
  * ConfigAdmin hands a changed configuration to the MFA components asynchronously. No helper
  * here waits a fixed time for it. `armTotpEnforcement` and `resetMfaPolicy` poll the gate that
- * they change. `setSignInPage` and `setSiteTotp` return at once, and their caller waits for
+ * they change. `setSignInPage` and `enableSiteTotp` return at once, and their caller waits for
  * the state that it needs, as their comments say.
  */
 import {fetchBundleReport, isStartedModule} from './bundles';
@@ -135,7 +135,7 @@ export function installMfaModules(): void {
 
 /**
  * Uninstalls the modules of `installMfaModules` and deletes the site configurations that
- * `setSiteTotp` wrote, so that the next spec tests a store without the MFA modules.
+ * `enableSiteTotp` wrote, so that the next spec tests a store without the MFA modules.
  */
 export function removeMfaModules(): void {
     cy.executeGroovy('groovy/deleteMfaSiteConfigurations.groovy').then(result => {
@@ -164,14 +164,14 @@ export function setSignInPage(loginUrl: string): void {
 }
 
 /**
- * Enables or disables the TOTP factor on one site. The value has an effect only once a factor
- * is enforced: `armTotpEnforcement` waits for the gate, which closes for an enabled site only.
+ * Enables the TOTP factor on one site. The value has an effect only once a factor is
+ * enforced: `armTotpEnforcement` waits for the gate, which closes for an enabled site only.
  */
-export function setSiteTotp(siteKey: string, isEnabled: boolean): void {
+export function enableSiteTotp(siteKey: string): void {
     provision([{
         editConfiguration: MFA_SITE_FACTORY_PID,
         configIdentifier: siteKey,
-        properties: {siteKey, 'totp.enabled': String(isEnabled)}
+        properties: {siteKey, 'totp.enabled': 'true'}
     }]);
 }
 

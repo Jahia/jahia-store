@@ -10,13 +10,13 @@ import {
 } from '@jahia/cypress';
 import {
     armTotpEnforcement,
+    enableSiteTotp,
     fillOtp,
     flushHtmlCache,
     installMfaModules,
     removeMfaModules,
     resetMfaPolicy,
-    setSignInPage,
-    setSiteTotp
+    setSignInPage
 } from '../support/mfa';
 import {totpCode} from '../support/totp';
 
@@ -135,7 +135,7 @@ describe('JAHIACOM-1752 — sign-in through the MFA page when TOTP is enforced',
 
     /** The configuration of a store with a sign-in page, and no enforced factor yet. */
     const configureSignInPage = () => {
-        setSiteTotp(siteKey, true);
+        enableSiteTotp(siteKey);
         setSignInPage(signInPage);
         waitForHeaderEntry(LINK_MARKER);
     };
