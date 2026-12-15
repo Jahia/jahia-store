@@ -22,15 +22,6 @@ Nexus is reachable from inside the network at `http://nexus:8081` (Jahia / Cypre
 
 On first boot Nexus auto-creates two hosted Maven repositories (`maven-releases`, `maven-snapshots`) which the forge module can use without further setup. If you need additional repos for a specific test scenario, create them via the Nexus REST API in a `before()` hook.
 
-### MFA modules (spec 43 only)
-
-`43-mfaSignIn.cy.ts` tests the sign-in of `jahia-store-template` on a store that enforces TOTP. The provisioning manifest does not install the MFA modules, because every other spec tests a store without them. The spec installs them itself (`cypress/support/mfa.ts`):
-
-- `user-password-authentication-api`, `mfa-factors-extensions` and `mfa-factors-totp`, which Jahia downloads from the Jahia Nexus;
-- `mfa-factors-login-ui`, a JavaScript module that Jahia downloads from `store.jahia.com`.
-
-The Jahia container therefore needs access to both hosts. When the spec ends, the modules stay installed with no login URL and no enforced factor, which leaves the header sign-in form as it was.
-
 To exercise both modules together locally, build them first:
 
 ```bash
@@ -40,6 +31,14 @@ mvn -f store-template/pom.xml clean package -DskipTests
 ```
 
 Then run the tests as described below.
+
+### MFA modules (spec 43 only)
+
+`43-mfaSignIn.cy.ts` tests the sign-in of `jahia-store-template` on a store that enforces TOTP. The provisioning manifest does not install the MFA modules, because every other spec tests a store without them. The spec installs them itself and uninstalls them when it ends (`cypress/support/mfa.ts`).
+
+Jahia downloads the modules from the Jahia Nexus and from `store.jahia.com`, so the Jahia container needs access to both hosts.
+
+A run that is killed during the spec can leave the modules installed and TOTP enforced. `restoreNeutralMfaPolicy` of `cypress/support/mfa.ts` then resets the MFA policy at the start of each spec file. The modules stay installed until a complete run of the spec uninstalls them.
 
 ## Run all in Docker
 

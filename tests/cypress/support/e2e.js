@@ -19,6 +19,7 @@ import './commands';
 import 'cypress-axe';
 import addContext from 'mochawesome/addContext';
 import {jsErrorsLogger} from '@jahia/cypress';
+import {restoreNeutralMfaPolicy} from './mfa';
 
 // Enable and attach JS Errors Logger
 jsErrorsLogger.enable();
@@ -58,4 +59,10 @@ Cypress.on('test:after:run', (test, runnable) => {
         const screenshot = `screenshots/${Cypress.spec.relative.replace('cypress/e2e/', '')}/${runnable.parent.title} -- ${test.title} (failed).png`;
         addContext({test}, screenshot);
     }
+});
+
+// Runs at the start of every spec file. A run of 43-mfaSignIn that was killed can leave TOTP
+// enforced, which turns cy.login() of every spec into a guest login with no error.
+before(() => {
+    restoreNeutralMfaPolicy();
 });
