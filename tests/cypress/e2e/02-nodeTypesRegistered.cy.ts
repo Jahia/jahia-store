@@ -163,12 +163,11 @@ describe('Module statuses of a store', () => {
                 .its('data.jcr.nodeByPath').should('not.exist');
         });
 
-        it('leaves the status list of a store as it is', () => {
+        it('leaves the status list of a store as it is, and publishes none of it', () => {
             cy.apollo({mutation: deleteNodeInWorkspace, variables: {workspace: 'EDIT', pathOrId: `${listPath}/legacy`}});
             runPatch().should('equal', 'RAN');
             statusesIn('EDIT', 'en').should((nodes: Status[]) =>
                 expect(nodes.map(n => n.name)).to.deep.equal(statuses.filter(s => s !== 'legacy')));
-            // The patch publishes no list that it did not create, so the deletion stays a draft.
             statusesIn('LIVE', 'en').should((nodes: Status[]) => expect(nodes.map(n => n.name)).to.deep.equal(statuses));
         });
     });
