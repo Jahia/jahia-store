@@ -88,6 +88,10 @@
 
   **What to do:** nothing. A package built by the Jahia tools already uses plain symbolic names.
 
+- The open Dependabot alerts of the build dependencies are resolved: `tar`, which only the optional
+  native build of an SBOM validator uses, is 8.1.9. Every GitHub workflow gives its token read access
+  only. The build and test dependencies are updated, with Mockito 5 and `@jahia/cypress` 8.
+
 ## 5.2.0 (2026-11-18)
 
 > **For administrators: the `store-administrator` role now has Jahia's `publish` permission.** Store
