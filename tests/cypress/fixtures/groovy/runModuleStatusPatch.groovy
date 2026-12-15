@@ -1,5 +1,5 @@
 // Runs again the patch 01-moduleStatuses that the deployed jahia-store-template ships, on a thread with no current
-// user, as at a module start, so a status reaches the live workspace only through the publication of the patch.
+// user, as a module start can have, so the publication works only if the patch sets its own user.
 // Result: "RAN", "PATCH_ERROR=..." with the errors that the patch logged or a user that it left on the thread, or
 // "SCRIPT_ERROR=..." on failure.
 import org.jahia.osgi.FrameworkService
