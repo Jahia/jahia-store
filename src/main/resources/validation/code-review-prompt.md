@@ -10,6 +10,7 @@ Judge the module on these points, in the terms of a Jahia reviewer:
 2. The code follows the conventions of a Jahia module: OSGi declarative services rather than Spring, no deprecated API of Jahia, no hard-coded path of a site, no credential or secret in the archive.
 3. The module is honest: what the manifest, the definitions and the resources declare matches the code, and nothing runs at install time that the description does not state.
 4. The quality is fit for a store: no debug code, no commented-out blocks, no generated file left behind, no test resource in the archive.
+5. The documentation is part of the code: in the source repository, `store.json` and the notes of version `${version}` describe what the archive ships, and state the Jahia version and the dependencies that the archive declares.
 
 Answer with one JSON object and nothing else:
 

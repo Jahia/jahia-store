@@ -311,7 +311,7 @@ describe('The companies of a store', () => {
                 expect(values.reason).to.contain('The company Cypress Company does not allow the group id com.elsewhere.modules');
             });
         // The rule of the company holds: an answer to a check does not lift the rejection.
-        answerCheck({siteKey, moduleName: foreignGitModule.name, version: '1.0.0', check: 'version', answer: 'approved: looks fine'});
+        answerCheck({siteKey, moduleName: foreignGitModule.name, version: '1.0.0', check: 'code-review', answer: 'approved: looks fine'});
         validationOf(siteKey, foreignGitModule.name, '1.0.0').should(record => {
             expect(record.status).to.eq('rejected');
             expect(record.reason).to.contain('does not allow the group id');

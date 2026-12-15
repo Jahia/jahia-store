@@ -22,12 +22,11 @@ never names the tool behind the check.
 |---|---|---|---|
 | `integrity` | 5 | Integrity | The archive is the one its version states. An archive on another host, the one of a git-backed version, must state its SHA-256: the check downloads the archive and compares. A version that states none, or whose archive has another one, is rejected. An archive the store holds itself passes. |
 | `quality` | 10 | Code quality | A quality analysis of the archive. Not wired yet: every version passes, and the comment says so. |
-| `code-review` | 20 | Code review | A review of the archive by an assistant, from a prompt. |
+| `code-review` | 20 | Code review | A review by an assistant, from a prompt, of the archive and of what the version states beside it, such as its notes: the documentation of a module is part of its code. |
 | `security` | 30 | Security | A security scan of the archive by an assistant, from a prompt. |
-| `version` | 40 | Version | The approval of what the version states beside its archive, such as its notes. It waits for a store administrator on a git-backed version, and passes on a version the store holds itself. |
 
-The first four checks look at the archive only, so their result holds as long as the SHA-256 of
-the archive does. The `version` check looks at the rest of the version.
+The integrity, quality and security checks look at the archive only, so their result holds as
+long as the SHA-256 of the archive does. The code review looks at the rest of the version too.
 
 A check answers one of:
 
@@ -91,7 +90,7 @@ A version reaches the public once approved, and the gate holds on every path:
   it and the validation approves it with the fingerprint the version has now. A refresh of the
   module validates the versions that were never validated, and again the ones whose fingerprint
   differs from their record. A change that keeps the `sha256` keeps the checks of the archive that
-  passed and starts the `version` check again, so the version waits for a store administrator.
+  passed and starts the code review again, so the version waits for a store administrator.
   The archive of a version never changes once the store checked it: a version whose `sha256`
   differs from the one its integrity check passed with is rejected, with a reason that names both
   values, and the store keeps the archive it checked. The version is validated again once it

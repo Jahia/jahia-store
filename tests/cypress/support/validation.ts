@@ -6,7 +6,7 @@ const answerDoc: DocumentNode = require('graphql-tag/loader!../fixtures/graphql/
 const validationDoc: DocumentNode = require('graphql-tag/loader!../fixtures/graphql/query/forgeValidation.graphql');
 
 /** The checks that wait for a human until a service runs them (jahia-store docs/validation.md). */
-export const MANUAL_CHECKS = ['code-review', 'security', 'version'];
+export const MANUAL_CHECKS = ['code-review', 'security'];
 
 /**
  * The gate on the publication of a version: a version reaches the public once approved. The

@@ -237,7 +237,7 @@ describe('Integrity of the archives of a git-backed module', () => {
         cy.login();
         validationOf(siteKey, checkedModule.name, '1.0.0').its('status').should('eq', 'rejected');
 
-        // The repository states the checked archive again: the checks of the archive are kept, the version waits for its approval.
+        // The repository states the checked archive again: the checks of the archive are kept, the version waits for its code review.
         repository.publish(storeFiles(checkedModule), 'restore the archive of 1.0.0');
         cy.login(developer.username, developer.password);
         ModulePage.visit(siteKey, checkedModule.name).refreshFromGit();
@@ -246,13 +246,13 @@ describe('Integrity of the archives of a git-backed module', () => {
             expect(record.status).to.equal('review');
             expect(record.checks.find(check => check.key === 'integrity').status).to.equal('approved');
         });
-        answerCheck({siteKey, moduleName: checkedModule.name, version: '1.0.0', check: 'version', answer: 'approved: the archive is the checked one'});
+        answerCheck({siteKey, moduleName: checkedModule.name, version: '1.0.0', check: 'code-review', answer: 'approved: the archive is the checked one'});
         cy.logout();
         ModulePage.visit(siteKey, checkedModule.name).expectDownloadOf('1.0.0', proxyUrl(siteKey, checkedModule, '1.0.0'));
         cy.request(proxyUrl(siteKey, checkedModule, '1.0.0')).its('body').should('eq', firstArchive);
     });
 
-    it('a refresh that changes nothing keeps the validation; a change that keeps the archive asks for the approval of the version only', () => {
+    it('a refresh that changes nothing keeps the validation; a change that keeps the archive asks for the code review only', () => {
         cy.login(developer.username, developer.password);
         ModulePage.visit(siteKey, checkedModule.name).refreshFromGit();
         cy.login();
@@ -269,16 +269,15 @@ describe('Integrity of the archives of a git-backed module', () => {
         validationOf(siteKey, checkedModule.name, '1.0.0').should(record => {
             const statusOf = (key: string) => record.checks.find(check => check.key === key).status;
             expect(record.status).to.equal('review');
-            expect(statusOf('version'), 'the version waits for an administrator').to.equal('review');
+            expect(statusOf('code-review'), 'the review covers the notes, so it waits again').to.equal('review');
             expect(statusOf('integrity'), 'the checks of the archive are kept').to.equal('approved');
-            expect(statusOf('code-review')).to.equal('approved');
             expect(statusOf('security')).to.equal('approved');
         });
         cy.logout();
         ModulePage.visit(siteKey, checkedModule.name).expectNoVersions();
         Catalogue.of(siteKey).expectVersions(checkedModule.name, []);
         cy.login();
-        answerCheck({siteKey, moduleName: checkedModule.name, version: '1.0.0', check: 'version', answer: 'approved: notes read'});
+        answerCheck({siteKey, moduleName: checkedModule.name, version: '1.0.0', check: 'code-review', answer: 'approved: notes read'});
         cy.logout();
         Catalogue.of(siteKey).expectVersions(checkedModule.name, ['1.0.0']);
     });
