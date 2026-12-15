@@ -5,17 +5,9 @@ import {useTranslation} from 'react-i18next';
 import {
     Banner,
     Button,
-    Chip,
     Field,
     Input,
     Loader,
-    Paper,
-    Table,
-    TableBody,
-    TableBodyCell,
-    TableHead,
-    TableHeadCell,
-    TableRow,
     Typography
 } from '@jahia/moonstone';
 import styles from './Companies.scss';
@@ -27,18 +19,23 @@ const EMPTY = {id: null, name: '', groupIds: [], groups: [], gitUrlPrefixes: []}
 function Values({values, color, removeLabel, onRemove}) {
     return (
         <div className={styles.companies_chips}>
+            {values.length === 0 && !onRemove && <span className={styles.companies_none}>-</span>}
             {values.map(value => (
-                <span key={value} className={styles.companies_value} data-company-value={value}>
-                    <Chip label={value} color={color}/>
+                <span
+                    key={value}
+                    className={`${styles.companies_value} ${color === 'accent' ? styles.companies_value_accent : ''}`}
+                    data-company-value={value}
+                >
+                    <span>{value}</span>
                     {onRemove && (
-                        <Button
+                        <button
                             type="button"
-                            variant="ghost"
-                            size="small"
-                            label="×"
+                            className={styles.companies_value_remove}
                             aria-label={`${removeLabel} ${value}`}
                             onClick={() => onRemove(value)}
-                        />
+                        >
+                            ×
+                        </button>
                     )}
                 </span>
             ))}
@@ -245,9 +242,9 @@ export function Companies({siteKey}) {
     const companies = (data && data.forge && data.forge.companies) || [];
 
     return (
-        <div data-store-companies="">
+        <div className={styles.companies_root} data-store-companies="">
             <div className={styles.companies_header}>
-                <Typography variant="title" component="h2">{t('companies.title')} — {siteKey}</Typography>
+                <Typography variant="title" component="h2">{t('companies.title')} - {siteKey}</Typography>
                 <Button
                     type="button"
                     variant="primary"
@@ -261,7 +258,7 @@ export function Companies({siteKey}) {
                 />
             </div>
             <div className={styles.companies_container}>
-                <Typography>{t('companies.intro')}</Typography>
+                <Typography className={styles.companies_intro}>{t('companies.intro')}</Typography>
                 {status && (
                     <div role={status.type === 'danger' ? 'alert' : 'status'} data-company-status={status.type}>
                         <Banner variant={status.type} title={status.message}/>
@@ -269,7 +266,7 @@ export function Companies({siteKey}) {
                 )}
 
                 {edited && (
-                    <Paper hasPadding>
+                    <div className={styles.companies_panel}>
                         <form
                             className={styles.companies_form}
                             data-company-form={edited.id || 'new'}
@@ -325,68 +322,68 @@ export function Companies({siteKey}) {
                                 <Button type="button" variant="ghost" label={t('label.cancel')} onClick={() => setEdited(null)}/>
                             </div>
                         </form>
-                    </Paper>
+                    </div>
                 )}
 
                 {companies.length === 0 ? (
-                    // EmptyData is newer than the Moonstone of Jahia 8.2.
-                    <Paper hasPadding>
+                    <div className={`${styles.companies_panel} ${styles.companies_empty}`}>
                         <Typography variant="heading" component="h3">{t('companies.empty.title')}</Typography>
                         <Typography>{t('companies.empty.message')}</Typography>
-                    </Paper>
+                    </div>
                 ) : (
-                    <Table>
-                        <TableHead>
-                            <TableRow>
-                                <TableHeadCell>{t('companies.name.label')}</TableHeadCell>
-                                <TableHeadCell>{t('companies.groupIds.label')}</TableHeadCell>
-                                <TableHeadCell>{t('companies.groups.label')}</TableHeadCell>
-                                <TableHeadCell>{t('companies.gitUrlPrefixes.label')}</TableHeadCell>
-                                <TableHeadCell/>
-                            </TableRow>
-                        </TableHead>
-                        <TableBody>
-                            {companies.map(company => (
-                                <TableRow key={company.id} data-company={company.id}>
-                                    <TableBodyCell>
-                                        <Typography weight="bold">{company.name}</Typography>
-                                    </TableBodyCell>
-                                    <TableBodyCell><Values values={company.groupIds}/></TableBodyCell>
-                                    <TableBodyCell><Values values={company.groups} color="accent"/></TableBodyCell>
-                                    <TableBodyCell><Values values={company.gitUrlPrefixes}/></TableBodyCell>
-                                    <TableBodyCell>
-                                        <div className={styles.companies_actions}>
-                                            <Button
-                                                type="button"
-                                                variant="secondary"
-                                                size="small"
-                                                label={t('companies.update')}
-                                                data-company-edit=""
-                                                onClick={() => {
-                                                    setStatus(null);
-                                                    setEdited({
-                                                        id: company.id,
-                                                        name: company.name,
-                                                        groupIds: [...company.groupIds],
-                                                        groups: [...company.groups],
-                                                        gitUrlPrefixes: [...company.gitUrlPrefixes]
-                                                    });
-                                                }}
-                                            />
-                                            <Button
-                                                type="button"
-                                                variant="danger"
-                                                size="small"
-                                                label={t('companies.delete.label')}
-                                                data-company-delete=""
-                                                onClick={() => remove(company)}
-                                            />
-                                        </div>
-                                    </TableBodyCell>
-                                </TableRow>
-                            ))}
-                        </TableBody>
-                    </Table>
+                    <div className={styles.companies_panel}>
+                        <table className={styles.companies_table}>
+                            <thead>
+                                <tr>
+                                    <th scope="col">{t('companies.name.label')}</th>
+                                    <th scope="col">{t('companies.groupIds.label')}</th>
+                                    <th scope="col">{t('companies.groups.label')}</th>
+                                    <th scope="col">{t('companies.gitUrlPrefixes.label')}</th>
+                                    <th scope="col"><span className={styles.companies_hidden}>{t('companies.actions')}</span></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {companies.map(company => (
+                                    <tr key={company.id} data-company={company.id}>
+                                        <th scope="row">{company.name}</th>
+                                        <td><Values values={company.groupIds}/></td>
+                                        <td><Values values={company.groups} color="accent"/></td>
+                                        <td><Values values={company.gitUrlPrefixes}/></td>
+                                        <td>
+                                            <div className={`${styles.companies_actions} ${styles.companies_row_actions}`}>
+                                                <Button
+                                                    type="button"
+                                                    variant="secondary"
+                                                    size="small"
+                                                    label={t('companies.update')}
+                                                    data-company-edit=""
+                                                    onClick={() => {
+                                                        setStatus(null);
+                                                        setEdited({
+                                                            id: company.id,
+                                                            name: company.name,
+                                                            groupIds: [...company.groupIds],
+                                                            groups: [...company.groups],
+                                                            gitUrlPrefixes: [...company.gitUrlPrefixes]
+                                                        });
+                                                    }}
+                                                />
+                                                <Button
+                                                    type="button"
+                                                    variant="ghost"
+                                                    color="danger"
+                                                    size="small"
+                                                    label={t('companies.delete.label')}
+                                                    data-company-delete=""
+                                                    onClick={() => remove(company)}
+                                                />
+                                            </div>
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
                 )}
             </div>
         </div>

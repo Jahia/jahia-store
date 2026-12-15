@@ -1,23 +1,152 @@
+/* The screen follows the site settings beside it, such as Page models and Link checker: a title
+   over a rule, then white panels that hold a table or a form. */
+/* The screen scrolls in its own frame, so the menu of the administration stays in place. */
+.companies_root {
+    height: 100vh;
+    overflow-y: auto;
+}
+
 .companies_header {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 16px;
-    padding: 24px 24px 0;
+    margin: 0 24px;
+    padding: 24px 0 12px;
+    border-bottom: 1px solid var(--color-gray_light, #d6dbe0);
 }
 
 .companies_container {
     display: flex;
     flex-direction: column;
     gap: 16px;
-    padding: 24px;
-    max-width: 1100px;
+    padding: 16px 24px 32px;
+    max-width: 1280px;
+}
+
+.companies_intro {
+    max-width: 80ch;
+    color: var(--color-gray_dark, #5c6f90);
+}
+
+.companies_panel {
+    padding: 16px;
+    border: 1px solid var(--color-gray_light, #d6dbe0);
+    border-radius: 4px;
+    background: var(--color-light, #fff);
+    box-shadow: 0 1px 2px rgba(19, 28, 33, 0.08);
+}
+
+.companies_empty {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 32px 16px;
+    text-align: center;
+}
+
+.companies_table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+
+    th,
+    td {
+        padding: 10px 12px;
+        border: 1px solid var(--color-gray_light, #d6dbe0);
+        text-align: left;
+        vertical-align: top;
+    }
+
+    thead th {
+        background: var(--color-gray_light40, #f3f5f7);
+        font-weight: 600;
+        white-space: nowrap;
+    }
+
+    tbody th {
+        font-weight: 600;
+        white-space: nowrap;
+    }
+
+    tbody tr:nth-child(even) {
+        background: var(--color-gray_light40, #f9fafb);
+    }
+
+    tbody tr:hover {
+        background: var(--color-accent_light40, #e6f4fb);
+    }
+
+    td:last-child,
+    th:last-child {
+        width: 1%;
+        white-space: nowrap;
+    }
+
+    /* The addresses are long: their column gets the room to show one on a line. */
+    td:nth-child(4) {
+        min-width: 260px;
+    }
+}
+
+.companies_hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
 }
 
 .companies_chips {
     display: flex;
     flex-wrap: wrap;
+    gap: 6px;
+}
+
+.companies_none {
+    color: var(--color-gray, #8a96a8);
+}
+
+.companies_value {
+    display: inline-flex;
+    align-items: center;
     gap: 4px;
+    padding: 2px 8px;
+    border-radius: 10px;
+    background: var(--color-gray_light, #e4e8ec);
+    color: var(--color-dark, #131c21);
+    font-family: var(--font-family-monospace, ui-monospace, SFMono-Regular, Menlo, monospace);
+    font-size: 12px;
+    line-height: 18px;
+    word-break: break-all;
+}
+
+.companies_value_accent {
+    background: var(--color-accent_light, #cfe9f6);
+    font-family: inherit;
+}
+
+.companies_value_remove {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    margin-right: -4px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: inherit;
+    font-size: 14px;
+    line-height: 1;
+    cursor: pointer;
+
+    &:hover,
+    &:focus-visible {
+        background: rgba(19, 28, 33, 0.15);
+    }
 }
 
 .companies_actions {
@@ -25,27 +154,33 @@
     gap: 8px;
 }
 
+.companies_row_actions {
+    justify-content: flex-end;
+}
+
 .companies_form {
     display: flex;
     flex-direction: column;
-    gap: 16px;
-    padding: 16px;
+    gap: 20px;
+    max-width: 720px;
+
+    /* A field of Moonstone indents itself: the title, the fields and the buttons share one edge. */
+    & > * {
+        margin-left: 0;
+        padding-left: 0;
+        padding-right: 0;
+    }
 }
 
 .companies_add_row {
     display: flex;
     align-items: flex-end;
     gap: 8px;
+    margin-top: 8px;
 }
 
 .companies_add_input {
     flex: 1;
-}
-
-.companies_value {
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
 }
 
 .companies_results {

@@ -122,6 +122,7 @@
     "remove": "Remove",
     "saved": "The company {{name}} is saved.",
     "deleted": "The company {{name}} is removed.",
+    "actions": "Actions",
     "notDeleted": "The store has no company {{name}}: nothing is removed.",
     "name": {
       "label": "Name"

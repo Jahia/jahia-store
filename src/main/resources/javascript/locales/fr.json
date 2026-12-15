@@ -122,6 +122,7 @@
     "remove": "Retirer",
     "saved": "La société {{name}} est enregistrée.",
     "deleted": "La société {{name}} est supprimée.",
+    "actions": "Actions",
     "notDeleted": "Le store n'a pas de société {{name}} : rien n'est supprimé.",
     "name": {
       "label": "Nom"
