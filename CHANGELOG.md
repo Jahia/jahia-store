@@ -27,10 +27,13 @@
 
 ### What to do
 
-- Deploy with `jahia-store-template` 5.2.0, whose import seeds the statuses of a new store.
-- An existing store gets its statuses once, in jContent: create a site on the template set, export its
-  *contents/module-statuses*, import it into the *contents* folder of the store, publish it, then delete the
-  site.
+- Deploy with `jahia-store-template` 5.2.0. Its import gives the statuses to a new store. When it starts,
+  it gives the same statuses to each existing store that has none, and publishes them. A store that has
+  *contents/module-statuses* keeps it as it is, and no module changes its status.
+- If the Jahia log then shows an error about the module statuses, fix it in jContent. Publish each list that
+  the log names as not published. For each store with no *contents/module-statuses*, create a site on the
+  template set, export its *contents/module-statuses*, import it into the *contents* folder of the store,
+  publish it, then delete the site.
 - Edit the title of a status and never rename it, because its name is the value that the modules store.
   Keep `community`, which a new module takes.
 

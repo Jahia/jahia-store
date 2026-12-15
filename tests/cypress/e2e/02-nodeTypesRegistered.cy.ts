@@ -62,12 +62,24 @@ describe('Module statuses of a store', () => {
     const getModuleStatuses: DocumentNode = require('graphql-tag/loader!../fixtures/graphql/query/getModuleStatuses.graphql');
     const getStatusFieldChoices: DocumentNode = require('graphql-tag/loader!../fixtures/graphql/query/getStatusFieldChoices.graphql');
     const getCreatableTypes: DocumentNode = require('graphql-tag/loader!../fixtures/graphql/query/getCreatableTypes.graphql');
+    const deleteNodeInWorkspace: DocumentNode = require('graphql-tag/loader!../fixtures/graphql/mutation/deleteNodeInWorkspace.graphql');
     const siteKey = 'statusstore';
     const listPath = `/sites/${siteKey}/contents/module-statuses`;
     const statuses = ['community', 'community-reviewed', 'labs', 'supported', 'legacy'];
 
     type Status = {name: string; displayName: string; summary: {value: string} | null; definition: {value: string} | null};
     type Field = {name: string; valueConstraints: {value: {string: string}; displayValue: string}[]};
+
+    const statusesIn = (workspace: string, language: string): Cypress.Chainable<Status[]> =>
+        cy.apollo({query: getModuleStatuses, variables: {listPath, workspace, language}}).its('data.jcr.nodeByPath.children.nodes');
+    const expectLiveStatusesWithTexts = (language: string) =>
+        statusesIn('LIVE', language).should((nodes: Status[]) => {
+            expect(nodes.map(n => n.name)).to.deep.equal(statuses);
+            nodes.forEach(n => {
+                expect(n.summary?.value, `the summary of ${n.name}`).to.not.be.empty;
+                expect(n.definition?.value, `the definition of ${n.name}`).to.not.be.empty;
+            });
+        });
 
     before(function () {
         cy.request({url: '/modules/jahia-store-template/dist/client/components/forge/ModuleEditor.client.tsx.js', failOnStatusCode: false}).then(res => {
@@ -94,24 +106,15 @@ describe('Module statuses of a store', () => {
 
     ['en', 'fr'].forEach(language => {
         it(`gives a new store one live status per value, with its texts in ${language}`, () => {
-            cy.apollo({query: getModuleStatuses, variables: {listPath, workspace: 'LIVE', language}})
-                .its('data.jcr.nodeByPath.children.nodes')
-                .should((nodes: Status[]) => {
-                    expect(nodes.map(n => n.name)).to.deep.equal(statuses);
-                    nodes.forEach(n => {
-                        expect(n.summary?.value, `the summary of ${n.name}`).to.not.be.empty;
-                        expect(n.definition?.value, `the definition of ${n.name}`).to.not.be.empty;
-                    });
-                });
+            expectLiveStatusesWithTexts(language);
         });
     });
 
     it('gives a new store French texts of its own, not the English ones', () => {
-        const summaries = (language: string) => cy.apollo({query: getModuleStatuses, variables: {listPath, workspace: 'LIVE', language}})
-            .its('data.jcr.nodeByPath.children.nodes')
+        const texts = (language: string) => statusesIn('LIVE', language)
             .then((nodes: Status[]) => nodes.flatMap(n => [n.summary.value, n.definition.value]));
-        summaries('en').then(en => {
-            summaries('fr').should(fr => expect(fr.filter((summary, i) => summary === en[i])).to.be.empty);
+        texts('en').then(en => {
+            texts('fr').should(fr => expect(fr.filter((text, i) => text === en[i])).to.be.empty);
         });
     });
 
@@ -137,5 +140,34 @@ describe('Module statuses of a store', () => {
                 expect(status.valueConstraints.map(c => c.displayValue))
                     .to.deep.equal(['Community', 'Community (reviewed)', 'Labs', 'Supported', 'Legacy']);
             });
+    });
+
+    // The patch of jahia-store-template that runs when the template set starts, as on an upgrade. These cases change
+    // the list of the store, so they run last.
+    describe('when the template set starts', () => {
+        const runPatch = (): Cypress.Chainable<string> =>
+            cy.executeGroovy('groovy/runModuleStatusPatch.groovy', {})
+                .then(result => (typeof result === 'string' ? result : JSON.stringify(result)));
+
+        it('gives a store with no status list the live statuses, with their texts in each language, and no list to another site', () => {
+            ['LIVE', 'EDIT'].forEach(workspace =>
+                cy.apollo({mutation: deleteNodeInWorkspace, variables: {workspace, pathOrId: listPath}}));
+            // A failed delete still yields from cy.apollo, so check that the list is gone before the patch runs.
+            ['EDIT', 'LIVE'].forEach(workspace =>
+                cy.apollo({query: getModuleStatuses, variables: {listPath, workspace, language: 'en'}})
+                    .its('data.jcr.nodeByPath').should('not.exist'));
+            runPatch().should('equal', 'RAN');
+            ['en', 'fr'].forEach(expectLiveStatusesWithTexts);
+            cy.apollo({query: getModuleStatuses, variables: {listPath: '/sites/systemsite/contents/module-statuses', workspace: 'EDIT', language: 'en'}})
+                .its('data.jcr.nodeByPath').should('not.exist');
+        });
+
+        it('leaves the status list of a store as it is, and publishes none of it', () => {
+            cy.apollo({mutation: deleteNodeInWorkspace, variables: {workspace: 'EDIT', pathOrId: `${listPath}/legacy`}});
+            runPatch().should('equal', 'RAN');
+            statusesIn('EDIT', 'en').should((nodes: Status[]) =>
+                expect(nodes.map(n => n.name)).to.deep.equal(statuses.filter(s => s !== 'legacy')));
+            statusesIn('LIVE', 'en').should((nodes: Status[]) => expect(nodes.map(n => n.name)).to.deep.equal(statuses));
+        });
     });
 });
