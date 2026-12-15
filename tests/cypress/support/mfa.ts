@@ -59,15 +59,15 @@ const GATE_POLL_MS = 500;
 
 type ProvisioningOperation = Record<string, unknown>;
 
-/** Runs provisioning operations as root. The provisioning API accepts Basic auth only. */
-function provision(operations: ProvisioningOperation[]): Cypress.Chainable<Cypress.Response<unknown>> {
-    return cy.request({
-        method: 'POST',
-        url: '/modules/api/provisioning',
-        auth: {user: 'root', pass: Cypress.env('SUPER_USER_PASSWORD') as string},
-        headers: {'Content-Type': 'application/json'},
-        body: operations,
-        timeout: INSTALL_TIMEOUT_MS
+/**
+ * Runs provisioning operations as root, with the time that the download of a module can take.
+ * The script goes as a file: the command types an inline script as a list of string maps,
+ * which an operation with a list or a nested map is not.
+ */
+function provision(operations: ProvisioningOperation[]): void {
+    cy.runProvisioningScript({
+        script: {fileContent: JSON.stringify(operations), type: 'application/json'},
+        requestOptions: {timeout: INSTALL_TIMEOUT_MS}
     });
 }
 
@@ -77,9 +77,15 @@ function isBundleStarted(key: string): Cypress.Chainable<boolean> {
         status === 200 && nodes.length > 0 && nodes.every(isStartedModule));
 }
 
-/** True when a cluster node still holds the bundle, in any state. */
+/**
+ * True when a cluster node still holds the bundle, in any state. Module Management answers 200
+ * for a key with no bundle, so another status is a failed probe, and not an absent bundle.
+ */
 function isBundleInstalled(key: string): Cypress.Chainable<boolean> {
-    return fetchBundleReport(key).then(({nodes}) => nodes.some(info => Boolean(info?.osgiState)));
+    return fetchBundleReport(key).then(({status, nodes}) => {
+        expect(status, `GET _info for ${key}`).to.equal(200);
+        return nodes.some(info => Boolean(info?.osgiState));
+    });
 }
 
 /**
