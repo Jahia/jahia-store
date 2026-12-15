@@ -157,12 +157,13 @@ describe('Storefront read views (JS module)', () => {
         setNodeProperty(`${repo}/analytics`, 'status', 'supported', 'en');
     });
 
-    it('lists the status facets in alphabetical order', () => {
+    it('lists the status facets in the order of the status list', () => {
         cy.visit(homeRender);
-        // The left-rail Status facet is sorted alphabetically to ease scanning.
+        // The left-rail Status facet follows contents/module-statuses, which an editor orders in jContent.
+        // A new store gets the order of the seed of the template set.
         cy.get('[data-forge-filter] input[name="status"]', {timeout: 20000})
             .then($els => $els.toArray().map(el => el.value))
-            .should('deep.equal', ['community', 'community-reviewed', 'labs', 'legacy', 'supported']);
+            .should('deep.equal', ['supported', 'community-reviewed', 'community', 'labs', 'legacy']);
         // A facet shows the label of its status, not the stored key.
         cy.get('[data-forge-filter] input[name="status"][value="community-reviewed"]')
             .parent()

@@ -66,7 +66,7 @@ describe('Module statuses of a store', () => {
     const deleteNodeInWorkspace: DocumentNode = require('graphql-tag/loader!../fixtures/graphql/mutation/deleteNodeInWorkspace.graphql');
     const siteKey = 'statusstore';
     const listPath = `/sites/${siteKey}/contents/module-statuses`;
-    const statuses = ['community', 'community-reviewed', 'labs', 'supported', 'legacy'];
+    const statuses = ['supported', 'community-reviewed', 'community', 'labs', 'legacy'];
 
     type Status = {name: string; displayName: string; summary: {value: string} | null; definition: {value: string} | null};
     type Field = {name: string; valueConstraints: {value: {string: string}; displayValue: string}[]};
@@ -158,7 +158,7 @@ describe('Module statuses of a store', () => {
                 const status = fields.find(f => f.name === 'status' || f.name.endsWith('_status'));
                 expect(status.valueConstraints.map(c => c.value.string)).to.deep.equal(statuses);
                 expect(status.valueConstraints.map(c => c.displayValue))
-                    .to.deep.equal(['Community', 'Community (reviewed)', 'Labs', 'Supported', 'Legacy']);
+                    .to.deep.equal(['Supported', 'Community (reviewed)', 'Community', 'Labs', 'Legacy']);
             });
     });
 
