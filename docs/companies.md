@@ -47,7 +47,9 @@ on its folder. It gives the read of these nodes in both workspaces, and the perm
 `jahiaForgeManageGitModule`: to register a git repository for the company, to refresh its modules
 and their versions, to set their status and to remove them. It gives no write of the JCR: the
 folder holds the rules of the company, the validation records and the archives that the store
-trusts, and the store writes them itself, in the actions that check the permission.
+trusts, and the store writes them itself, in the actions that check the permission. A store
+administrator holds the same permission on the whole store. A user needs no other role of the
+store to register a repository for their company and to refresh it.
 
 ## Who writes the data of the store
 
@@ -57,9 +59,7 @@ writes the live workspace of the whole site, so the store denies that role on th
 folders to each user and group that holds it, in both workspaces, as it does on the folder of the
 security advisories. It applies the denial when it creates a folder, when the module starts, and
 when the roles of the site change. A store administrator and a site administrator keep their
-write there. A store administrator
-holds the same permission on the whole store. A user needs no other role of the store to register
-a repository for their company and to refresh it.
+write there.
 
 ## Where each action runs
 

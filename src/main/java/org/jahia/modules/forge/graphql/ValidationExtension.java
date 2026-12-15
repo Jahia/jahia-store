@@ -89,6 +89,8 @@ public final class ValidationExtension {
         try {
             requireModerator(siteKey);
             return new GqlValidation(service().invalidate(siteKey, moduleName, version, reason, currentUser()));
+        } catch (IllegalArgumentException e) {
+            throw new ForgeSettingsException(e.getMessage(), e);
         } catch (RepositoryException e) {
             throw new ForgeSettingsException("Cannot invalidate " + moduleName + " " + version, e);
         }

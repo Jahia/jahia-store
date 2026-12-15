@@ -122,7 +122,9 @@ public class GitRepositoryReader implements Closeable {
                 try {
                     git.fetch().setRemote(url).setRefSpecs(spec).setTagOpt(TagOpt.NO_TAGS).setTimeout(TIMEOUT_SECONDS).call();
                 } catch (GitAPIException e) {
-                    IOException failure = new IOException("Cannot fetch the branch " + branch + " from " + url + ": " + e.getMessage(), e);
+                    // Both errors reach the caller, which shows the message only: the first one says why the full fetch ran.
+                    IOException failure = new IOException("Cannot fetch the branch " + branch + " from " + url + ": " + e.getMessage()
+                            + " (the shallow fetch failed first: " + shallowFailure.getMessage() + ")", e);
                     failure.addSuppressed(shallowFailure);
                     throw failure;
                 }

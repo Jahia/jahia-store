@@ -62,7 +62,7 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
     static final String STATUS_COMMUNITY = "community";
     static final String PROPERTY_CATEGORIES = "j:defaultCategory";
     static final String PROPERTY_TAGS = "j:tagList";
-    /** What a category resolver answers when its lookup failed and it logged why: the name is left out without a second warning. */
+    /** What a category resolver answers when its lookup failed and it logged why: the reading fails, and is tried again. */
     static final String CATEGORY_LOOKUP_FAILED = "";
 
     private static final Logger LOGGER = LoggerFactory.getLogger(GitStoreDataSource.class);
@@ -246,14 +246,17 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
         return copy == null ? null : GitModuleLoader.read(copy, filesBaseUrl).getManifest().getName();
     }
 
-    /** The categories of the store that the module names; a name the store does not know is left out. */
+    /** The categories of the store that the module names; a name the store does not know is left out, and a lookup that fails stops the reading. */
     private String[] categoryIds(GitModule module) {
         Set<String> ids = new LinkedHashSet<>();
         for (String name : module.getManifest().getCategories()) {
             String id = categoryResolver.apply(name);
             if (id == null) {
                 LOGGER.warn("The repository {} names the category {}, which the store does not have", url, name);
-            } else if (!CATEGORY_LOOKUP_FAILED.equals(id)) {
+            } else if (CATEGORY_LOOKUP_FAILED.equals(id)) {
+                // A module read without its categories would keep none until its next refresh: the reading fails, and is tried again.
+                throw new StoreManifestException("The categories of the store cannot be read, so " + url + " is read again later");
+            } else {
                 ids.add(id);
             }
         }

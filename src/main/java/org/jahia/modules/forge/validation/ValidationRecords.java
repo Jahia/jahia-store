@@ -6,6 +6,7 @@ import org.jahia.modules.forge.security.StoreFolders;
 import org.jahia.services.content.JCRTemplate;
 import org.jahia.modules.forge.git.JcrStoreCopyStorage;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.List;
@@ -116,7 +117,7 @@ public final class ValidationRecords {
             } else {
                 node = node.addNode(name, CONTENT_FOLDER);
             }
-            if (java.util.Arrays.asList(trusted).contains(node.getPath())) {
+            if (Arrays.asList(trusted).contains(node.getPath())) {
                 StoreFolders.lock(node);
             }
         }
