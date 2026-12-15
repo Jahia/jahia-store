@@ -34,12 +34,21 @@ require('@jahia/cypress/dist/support/registerSupport').registerSupport();
 
 // A version reaches the public once its validation approves it (jahia-store docs/validation.md).
 // 29-validation.cy.ts covers that gate and turns it on for itself; every other spec publishes
-// versions as the store did before the gate, so the suite runs with the gate off.
+// versions as the store did before the gate, so each spec runs with the gate off, and gives
+// the store its gate back when it ends.
 before(() => {
     cy.login();
     cy.apollo({
         mutationFile: 'graphql/mutation/setValidationRequireApproval.graphql',
         variables: {value: 'false'}
+    });
+});
+
+after(() => {
+    cy.login();
+    cy.apollo({
+        mutationFile: 'graphql/mutation/setValidationRequireApproval.graphql',
+        variables: {value: 'true'}
     });
 });
 
