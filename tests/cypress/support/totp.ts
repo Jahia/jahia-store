@@ -26,7 +26,7 @@ const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 /**
  * Decode an RFC 4648 Base32 string (padding tolerated, whitespace stripped).
  */
-export function base32Decode(s: string): Uint8Array {
+function base32Decode(s: string): Uint8Array {
     const cleaned = s.replace(/\s+/g, '').replace(/=+$/, '').toUpperCase();
     const bytes: number[] = [];
     let buffer = 0;
@@ -168,7 +168,7 @@ function hmacSha1(key: Uint8Array, message: Uint8Array): Uint8Array {
 /**
  * Compute the HOTP code for the given secret and counter (RFC 4226 dynamic truncation).
  */
-export function hotpCode(secret: Uint8Array, counter: number): string {
+function hotpCode(secret: Uint8Array, counter: number): string {
     const hash = hmacSha1(secret, counterToBytes(counter));
     const offset = hash[hash.length - 1] & 0x0f;
     const binary =
@@ -178,13 +178,4 @@ export function hotpCode(secret: Uint8Array, counter: number): string {
         (hash[offset + 3] & 0xff);
     const code = (binary % 1_000_000).toString().padStart(DIGITS, '0');
     return code;
-}
-
-/**
- * Compute a TOTP code for the NEXT 30-second window (used to test replay rejection
- * and to obtain a different code from the previous one without sleeping).
- */
-export function nextWindowCode(secretBase32: string): string {
-    const future = Math.floor(Date.now() / 1000) + TIME_STEP_SECONDS;
-    return totpCode(secretBase32, future);
 }

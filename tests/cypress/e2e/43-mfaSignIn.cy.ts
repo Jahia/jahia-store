@@ -13,6 +13,7 @@ import {
     fillOtp,
     flushHtmlCache,
     installMfaModules,
+    removeMfaModules,
     resetMfaPolicy,
     setSignInPage,
     setSiteTotp
@@ -34,11 +35,12 @@ import {totpCode} from '../support/totp';
  *  4. hides that page from the header navigation;
  *  5. shows a notice in place of the form to a public edge visitor, who is always a guest.
  *
- * The contexts below run in this order on purpose. Each one adds configuration to the
- * previous one, as a deployment does: modules installed, then the sign-in page, then the
- * enforcement. The enforcement comes last and after() removes it: cy.login() posts to
- * /cms/login and only checks for a 302, which the MFA gate also answers, so a leftover
- * enforcement would turn every later spec into a guest without an error.
+ * The contexts below follow the order of a deployment: modules installed, then the sign-in
+ * page, then the enforcement. Each one sets the whole configuration that it needs, so it also
+ * runs alone. after() removes the enforcement and the modules: cy.login() posts to /cms/login
+ * and only checks for a 302, which the MFA gate also answers, so a leftover enforcement
+ * would turn every later spec into a guest without an error. The support file repairs the
+ * policy that a killed run leaves (restoreNeutralMfaPolicy).
  *
  * The accounts under test are ordinary users. root is the JCR system user and proves
  * nothing about what a member of staff gets.
@@ -64,7 +66,10 @@ describe('JAHIACOM-1752 — sign-in through the MFA page when TOTP is enforced',
     const ACCOUNT_MARKER = 'data-account-name';
 
     const TIMEOUT_MS = 30000;
+    const HEADER_POLL_MS = 1000;
     const TOTP_WINDOW_SECONDS = 30;
+    /** WCAG 2.2 SC 2.5.5 (level AAA): a target is 44 by 44 CSS pixels at least. */
+    const MIN_TARGET_PX = 44;
 
     // Same ladder as 20-accessibility: WCAG up to AAA, plus the landmark best practices.
     const AXE_RUN: {runOnly: {type: 'tag'; values: string[]}} = {
@@ -108,6 +113,40 @@ describe('JAHIACOM-1752 — sign-in through the MFA page when TOTP is enforced',
             expect(isHydrated, `${selector} is hydrated`).to.eq(true);
         });
 
+    /**
+     * Waits until the header of the home page carries the given sign-in entry, for a guest.
+     * ConfigAdmin hands a changed login URL to its provider asynchronously, and Jahia caches
+     * the header with the page: flush and read until the entry is the expected one.
+     */
+    const waitForHeaderEntry = (marker: string) => {
+        cy.clearCookies();
+        cy.waitUntil(
+            () => {
+                flushHtmlCache();
+                return fetchPage(home).then(res => (res.body as string).includes(marker));
+            },
+            {
+                errorMsg: `the header of ${home} does not carry ${marker}`,
+                timeout: TIMEOUT_MS,
+                interval: HEADER_POLL_MS
+            }
+        );
+    };
+
+    /** The configuration of a store with a sign-in page, and no enforced factor yet. */
+    const configureSignInPage = () => {
+        setSiteTotp(siteKey, true);
+        setSignInPage(signInPage);
+        waitForHeaderEntry(LINK_MARKER);
+    };
+
+    /** Asserts the target size of a control. axe checks the 24 px of level AA only. */
+    const haveTargetSize = ($control: JQuery<HTMLElement>) => {
+        const {width, height} = $control[0].getBoundingClientRect();
+        expect(height, 'height of the control').to.be.at.least(MIN_TARGET_PX);
+        expect(width, 'width of the control').to.be.at.least(MIN_TARGET_PX);
+    };
+
     const submitPassword = () => {
         waitForHydration('[data-testid="login-username"]');
         cy.get('[data-testid="login-username"]').type(STAFF).should('have.value', STAFF);
@@ -125,8 +164,7 @@ describe('JAHIACOM-1752 — sign-in through the MFA page when TOTP is enforced',
 
     before(() => {
         installMfaModules();
-        // A run that was killed while TOTP was enforced never reached after(). Start from a
-        // neutral policy, or cy.login() of every spec would stay a silent guest login.
+        // Start from a neutral policy, whatever the configuration files of the modules hold.
         resetMfaPolicy();
         // Both helpers accept a site or a user that does not exist.
         deleteSite(siteKey);
@@ -172,13 +210,18 @@ describe('JAHIACOM-1752 — sign-in through the MFA page when TOTP is enforced',
         cy.clearCookies();
         // First, and in one update: a failure further down must not leave TOTP enforced.
         resetMfaPolicy();
-        setSiteTotp(siteKey, false);
         flushHtmlCache();
         deleteSite(siteKey);
         deleteUser(STAFF);
+        // Last: the other specs test a store without the MFA modules.
+        removeMfaModules();
     });
 
     context('MFA modules installed, no sign-in page configured', () => {
+        before(() => {
+            waitForHeaderEntry(FORM_MARKER);
+        });
+
         it('keeps the header sign-in form', () => {
             fetchPage(home).its('body').should('include', FORM_MARKER).and('not.include', LINK_MARKER);
         });
@@ -203,15 +246,14 @@ describe('JAHIACOM-1752 — sign-in through the MFA page when TOTP is enforced',
 
     context('sign-in page configured, TOTP enabled on the site', () => {
         before(() => {
-            setSiteTotp(siteKey, true);
-            setSignInPage(signInPage);
-            flushHtmlCache();
+            configureSignInPage();
         });
 
         it('turns the header sign-in entry into a link that returns to the current page', () => {
             cy.visit(home);
             cy.get('header [data-login-link]', {timeout: TIMEOUT_MS})
                 .should('be.visible')
+                .should(haveTargetSize)
                 .invoke('attr', 'href')
                 .then(href => {
                     const target = new URL(href as string, Cypress.config('baseUrl') as string);
@@ -295,6 +337,7 @@ describe('JAHIACOM-1752 — sign-in through the MFA page when TOTP is enforced',
             cy.get('[data-login-unavailable]', {timeout: TIMEOUT_MS}).should('be.visible');
             cy.get('main').should('have.length', 1);
             cy.get('h1').should('have.length', 1);
+            cy.get('[data-login-unavailable] a').should('have.length', 1).should(haveTargetSize);
             cy.injectAxe();
             cy.checkA11y(undefined, AXE_RUN, logViolations);
         });
@@ -302,6 +345,7 @@ describe('JAHIACOM-1752 — sign-in through the MFA page when TOTP is enforced',
 
     context('TOTP enforced', () => {
         before(() => {
+            configureSignInPage();
             armTotpEnforcement();
         });
 
@@ -317,6 +361,11 @@ describe('JAHIACOM-1752 — sign-in through the MFA page when TOTP is enforced',
         });
 
         it('enrolls a user at the first sign-in, then asks for a code at the next one', () => {
+            // A user with no authenticator, also on a retry: an earlier attempt can have
+            // enrolled this one, and the enrollment goes with the user.
+            deleteUser(STAFF);
+            createUser(STAFF, STAFF_PWD);
+
             // First sign-in, from the header link of the page the user reads.
             cy.visit(home);
             cy.get('header [data-login-link]', {timeout: TIMEOUT_MS}).click();

@@ -1,10 +1,10 @@
 import {DocumentNode} from 'graphql';
+import {fetchBundleReport} from '../support/bundles';
 
 /**
  * Smoke tests: confirm both modules under test are deployed and ACTIVE.
  *
- * Bundle state is read via Jahia's Module Management REST API:
- *   GET /modules/api/bundles/<symbolicName>/<osgiVersion>/_info
+ * Bundle state is read via Jahia's Module Management REST API (see support/bundles.ts).
  *
  * The OSGi version differs from the Maven version: bnd rewrites
  *   "4.3.1-SNAPSHOT"  ->  "4.3.1.SNAPSHOT"
@@ -35,23 +35,11 @@ describe('Modules deployed', () => {
         expect(mavenVersion, `no version configured for ${symbolicName} - set it in .env or cypress.config.ts`)
             .to.be.a('string').and.not.be.empty;
         const key = bundleKey(symbolicName, mavenVersion);
-        cy.request({
-            url: `/modules/api/bundles/${key}/_info`,
-            auth,
-            failOnStatusCode: false
-        }).then(response => {
-            expect(response.status, `GET _info for ${key}`).to.equal(200);
-            // Response shape: { "<clusterNodeId>": { type, osgiState, moduleState } }.
-            // On a single-node stack there's exactly one entry; in a cluster
-            // every entry must report ACTIVE/STARTED.
-            const entries = Object.values(response.body ?? {}) as Array<{
-                osgiState?: string
-                moduleState?: string
-                type?: string
-                message?: string
-            }>;
-            expect(entries, `info payload for ${key}`).to.have.length.greaterThan(0);
-            entries.forEach((info, idx) => {
+        fetchBundleReport(key, auth).then(({status, nodes}) => {
+            expect(status, `GET _info for ${key}`).to.equal(200);
+            // In a cluster every node must report ACTIVE/STARTED.
+            expect(nodes, `info payload for ${key}`).to.have.length.greaterThan(0);
+            nodes.forEach((info, idx) => {
                 // Module Management answers 200 with {message, cause} when the key does
                 // not resolve, so the status check above cannot tell "not deployed" from
                 // "deployed under a different version". Name that case explicitly -
