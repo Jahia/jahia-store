@@ -7,7 +7,9 @@
  * when it ends. `restoreNeutralMfaPolicy` covers a run that never reached that end.
  *
  * ConfigAdmin hands a changed configuration to the MFA components asynchronously. No helper
- * here waits a fixed time for it: each one polls the state that its caller needs next.
+ * here waits a fixed time for it. `armTotpEnforcement` and `resetMfaPolicy` poll the gate that
+ * they change. `setSignInPage` and `setSiteTotp` return at once, and their caller waits for
+ * the state that it needs, as their comments say.
  */
 import {fetchBundleReport, isStartedModule} from './bundles';
 
