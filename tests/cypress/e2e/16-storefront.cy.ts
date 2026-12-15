@@ -175,9 +175,10 @@ describe('Storefront read views (JS module)', () => {
         // The seed of the template set holds a Module statuses page, and the tooltip of the Status label links to it.
         cy.get('[data-forge-filter][data-tips-ready]', {timeout: 20000});
         cy.get('[data-forge-filter] legend [data-tip-toggle]').focus();
+        cy.get('[data-forge-filter] legend [data-status-tip-body]').should('contain.text', 'who builds a module and whether Jahia supports it');
         cy.get('[data-forge-filter] [data-status-guide-tip-link]')
             .should('be.visible')
-            .and('contain.text', 'The Module statuses page gives the long definition of each status.')
+            .and('contain.text', 'What each status means')
             .and('have.attr', 'href')
             .and('include', '/home/module-statuses.html');
         cy.get('[data-forge-filter] [data-status-guide-tip-link]').click();
