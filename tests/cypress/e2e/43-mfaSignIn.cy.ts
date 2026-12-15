@@ -18,6 +18,7 @@ import {
     resetMfaPolicy,
     setSignInPage
 } from '../support/mfa';
+import {isHydrated} from '../support/hydration';
 import {totpCode} from '../support/totp';
 
 /**
@@ -104,13 +105,11 @@ describe('JAHIACOM-1752 — sign-in through the MFA page when TOTP is enforced',
     /**
      * Waits until React has hydrated a server-rendered element. The MFA form is rendered on
      * the server and exposes no "ready" marker: text typed before hydration is lost when
-     * React takes over the inputs, and the form then posts an empty username. React attaches
-     * a `__reactProps$…` key to each DOM node it owns, which is the signal read here.
+     * React takes over the inputs, and the form then posts an empty username.
      */
     const waitForHydration = (selector: string) =>
         cy.get(selector, {timeout: TIMEOUT_MS}).should($el => {
-            const isHydrated = Object.keys($el[0]).some(key => key.startsWith('__reactProps'));
-            expect(isHydrated, `${selector} is hydrated`).to.eq(true);
+            expect(isHydrated($el[0]), `${selector} is hydrated`).to.eq(true);
         });
 
     /**

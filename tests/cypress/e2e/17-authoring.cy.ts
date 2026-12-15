@@ -1,5 +1,6 @@
 import {DocumentNode} from 'graphql';
 import {createSite, deleteSite, setNodeProperty, uploadFile} from '@jahia/cypress';
+import {isHydrated} from '../support/hydration';
 import {createSharedCategory, deleteSharedCategory} from '../support/sharedCategories';
 
 /**
@@ -478,8 +479,15 @@ describe('Authoring views (JS module)', () => {
         uploadFile('../../assets/screenshot.png', `${repo}/widget/screenshots`, 'kbd-2.png', 'image/png');
 
         cy.visit(moduleRender);
-        // Open the viewer on the first screenshot (Overview is the default detail tab).
-        cy.get('[aria-label^="Open screenshot"]', {timeout: 20000}).first().click();
+        // Open the viewer on the first screenshot (Overview is the default detail tab). The
+        // thumbnails are server-rendered and the viewer has no "ready" marker: a click before
+        // hydration opens nothing.
+        cy.get('[aria-label^="Open screenshot"]', {timeout: 20000})
+            .first()
+            .should($thumbnail => {
+                expect(isHydrated($thumbnail[0]), 'the thumbnail is hydrated').to.eq(true);
+            })
+            .click();
         cy.get('[data-lightbox]').should('exist');
 
         cy.get('[data-lightbox-image]').invoke('attr', 'src').then(firstSrc => {
