@@ -146,6 +146,75 @@ refresh also takes the ones of the developer who registered the module. A store 
 member of a company register from the "My modules" page of the storefront, and find the other
 actions on the page of the module.
 
+### From a company to a public version
+
+A company links Jahia groups to the Maven group ids and the git addresses their members may
+bring. A member pushes the store data of a module to the repository of that module, then
+registers the repository. The store creates the nodes below, and validates each version before
+a visitor sees it. [`docs/companies.md`](docs/companies.md) states the rules.
+
+```mermaid
+flowchart TD
+    admin["Administrator of the store settings"] -->|creates| company
+
+    subgraph who["Who may bring a module"]
+        company["Company<br/>jnt:forgeCompany<br/>&lt;site&gt;/companies/&lt;company&gt;"]
+        company -->|names| groups["Jahia groups"]
+        company -->|allows| groupIds["Maven group ids"]
+        company -->|allows| prefixes["Git URL prefixes"]
+        groups -->|hold the role store-module-manager on the company| users["Users, members of a group"]
+    end
+
+    users -->|"1. push store.json, the Markdown files and the notes"| repository["Git repository of the module<br/>one repository per module, one branch read"]
+    users -->|"2. register the repository for their company"| register{"Is the address under a prefix of the company?"}
+    prefixes -.-> register
+    register -->|no| refused["Registration refused"]
+    register -->|yes| fetch["The store reads the branch"]
+    repository -.-> fetch
+
+    subgraph nodes["What the store creates"]
+        mount["Mount point<br/>jnt:gitStoreMountPoint<br/>/mounts"]
+        copy["Copy of the repository<br/>jnt:forgeGitCopy<br/>&lt;site&gt;/companies/&lt;company&gt;/modules/&lt;groupId&gt;.&lt;module&gt;"]
+        module["Module, read-only<br/>jnt:forgeModule<br/>&lt;site&gt;/contents/modules-repository/&lt;module&gt;"]
+        versions["One node per version<br/>jnt:forgeModuleVersion"]
+        records["One validation record per version<br/>jnt:forgeValidation<br/>&lt;copy&gt;/validations/&lt;version&gt;"]
+        jars["Archive of each checked version<br/>jnt:forgeGitArtefact<br/>&lt;copy&gt;/&lt;version&gt;"]
+        mount --> module
+        copy --> module
+        module --> versions
+        versions --> records
+        records --> jars
+    end
+
+    fetch --> mount
+    fetch --> copy
+    groupIds -.->|"a version of another group id is rejected"| records
+```
+
+The validation record gives a version its status. A version is public once its record is
+approved, unless its `store.json` disables it. [`docs/validation.md`](docs/validation.md) states
+the checks.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Pending: the version is registered or refreshed
+    Pending --> Review: the checks ran, one waits for an administrator
+    Pending --> Rejected: a check or a rule rejects
+    Review --> Approved: every check is approved
+    Review --> Rejected: a check rejects, or an administrator invalidates
+    Approved --> Review: a refresh changes the notes or the data of the version
+    Approved --> Rejected: an administrator invalidates, or the archive changes
+    Rejected --> Review: the cause is fixed and the version is validated again
+    Approved --> [*]: public, a visitor downloads it from the store
+
+    note right of Rejected
+        Rules that reject whatever the checks say:
+        the group id is not one of the company,
+        the SHA-256 is missing or is not the one of the archive,
+        the archive changed after its check.
+    end note
+```
+
 ### Add a module
 
 Push the store data to the repository, then register its URL. The store reads the repository
