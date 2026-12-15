@@ -1,31 +1,7 @@
-/*
- * ==========================================================================================
- * =                            JAHIA'S ENTERPRISE DISTRIBUTION                             =
- * ==========================================================================================
- *
- *                                  http://www.jahia.com
- *
- * JAHIA'S ENTERPRISE DISTRIBUTIONS LICENSING - IMPORTANT INFORMATION
- * ==========================================================================================
- *
- *     Copyright (C) 2002-2026 Jahia Solutions Group. All rights reserved.
- *
- *     This file is part of a Jahia's Enterprise Distribution.
- *
- *     Jahia's Enterprise Distributions must be used in accordance with the terms
- *     contained in the Jahia Solutions Group Terms & Conditions as well as
- *     the Jahia Sustainable Enterprise License (JSEL).
- *
- *     For questions regarding licensing, production usage...
- *     please contact our team at sales@jahia.com or go to http://www.jahia.com/license.
- *
- * ==========================================================================================
- */
 package org.jahia.modules.forge.git;
 
 import java.io.IOException;
 import java.net.URI;
-import java.net.URISyntaxException;
 import java.util.ArrayList;
 import java.util.List;
 import javax.jcr.RepositoryException;
@@ -59,16 +35,7 @@ public final class GitModuleRegistrations {
      */
     public static String validateGitUrl(String gitUrl) {
         String url = StringUtils.trimToEmpty(gitUrl);
-        URI uri;
-        try {
-            uri = new URI(url);
-        } catch (URISyntaxException e) {
-            throw new StoreManifestException("The git URL is not a valid URL: " + url, e);
-        }
-        String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase();
-        if (!uri.isAbsolute() || uri.getHost() == null || !("http".equals(scheme) || "https".equals(scheme))) {
-            throw new StoreManifestException("The git URL must be an absolute http or https URL: " + url);
-        }
+        URI uri = JsonFields.httpUrl("The git URL", url);
         // The URL is compared with the prefixes a company allows, so it names its repository in one way only.
         String rawPath = StringUtils.defaultString(uri.getRawPath());
         String lowerPath = rawPath.toLowerCase();

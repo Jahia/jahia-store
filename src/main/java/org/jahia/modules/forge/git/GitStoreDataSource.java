@@ -1,26 +1,3 @@
-/*
- * ==========================================================================================
- * =                            JAHIA'S ENTERPRISE DISTRIBUTION                             =
- * ==========================================================================================
- *
- *                                  http://www.jahia.com
- *
- * JAHIA'S ENTERPRISE DISTRIBUTIONS LICENSING - IMPORTANT INFORMATION
- * ==========================================================================================
- *
- *     Copyright (C) 2002-2026 Jahia Solutions Group. All rights reserved.
- *
- *     This file is part of a Jahia's Enterprise Distribution.
- *
- *     Jahia's Enterprise Distributions must be used in accordance with the terms
- *     contained in the Jahia Solutions Group Terms & Conditions as well as
- *     the Jahia Sustainable Enterprise License (JSEL).
- *
- *     For questions regarding licensing, production usage...
- *     please contact our team at sales@jahia.com or go to http://www.jahia.com/license.
- *
- * ==========================================================================================
- */
 package org.jahia.modules.forge.git;
 
 import java.util.Objects;
@@ -85,6 +62,8 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
     static final String STATUS_COMMUNITY = "community";
     static final String PROPERTY_CATEGORIES = "j:defaultCategory";
     static final String PROPERTY_TAGS = "j:tagList";
+    /** What a category resolver answers when its lookup failed and it logged why: the name is left out without a second warning. */
+    static final String CATEGORY_LOOKUP_FAILED = "";
 
     private static final Logger LOGGER = LoggerFactory.getLogger(GitStoreDataSource.class);
     private static final String ROOT = "/";
@@ -93,7 +72,7 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
             Constants.JAHIANT_FOLDER, Constants.JAHIANT_FILE, Constants.JAHIANT_RESOURCE)));
     private static final String[] TRUE = {"true"};
     private static final String[] FALSE = {"false"};
-    /** How long a failed first reading holds before a request tries the remote again. */
+    /** How long a failed first reading holds before a request reads the copy of the store again. */
     private static final long RETRY_MILLIS = 60_000;
 
     private final String url;
@@ -104,7 +83,7 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
     private final String mountPoint;
     private final String filesBaseUrl;
     private final BiPredicate<String, String> isNodeType;
-    /** True when a version may be served as published: the validation allows its number with the SHA-256 it states. */
+    /** True when a version may be served as published: the validation allows its number with the fingerprint of what the repository states for it. */
     private volatile BiPredicate<String, String> publicationGate = (version, fingerprint) -> true;
 
     /** The identifier of the category of the store that carries a name, or null when the store has none. */
@@ -183,7 +162,7 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
 
     /**
      * The gate a version passes to be served as published, beyond its own file: the validation of
-     * the version, by its number and the SHA-256 it states (docs/validation.md). Every version
+     * the version, by its number and its fingerprint (docs/validation.md). Every version
      * passes by default.
      */
     public void setPublicationGate(BiPredicate<String, String> publicationGate) {
@@ -220,11 +199,6 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
             storage.setStatus(status);
             read(false);
         }
-    }
-
-    /** The status the module is served with. */
-    public String status() throws RepositoryException {
-        return StringUtils.defaultIfBlank(reading().status, STATUS_COMMUNITY);
     }
 
     /** Read the module, from the remote or from the copy that the store keeps of it. */
@@ -279,7 +253,7 @@ public class GitStoreDataSource implements ExternalDataSource, ExternalDataSourc
             String id = categoryResolver.apply(name);
             if (id == null) {
                 LOGGER.warn("The repository {} names the category {}, which the store does not have", url, name);
-            } else {
+            } else if (!CATEGORY_LOOKUP_FAILED.equals(id)) {
                 ids.add(id);
             }
         }

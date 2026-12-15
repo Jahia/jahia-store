@@ -36,15 +36,16 @@
     </store-developer>
 
     <!-- The role a group of a company holds on the node of the company and on its folder
-         (docs/companies.md): its members read and write the data of the modules of the company,
-         register a git repository for it and refresh its modules. It carries no ACL permission,
-         for the reason given on store-developer. -->
+         (docs/companies.md): its members read the data of the modules of the company, register
+         a git repository for it and manage its modules through the actions of the store. It
+         carries no write of the JCR: the folder holds the rules of the company, the validation
+         records and the archives that the store trusts. -->
     <store-module-manager j:hidden="false"
-                         j:permissionNames="jahiaForgeManageGitModule jcr:read_default jcr:write_default jcr:read_live jcr:write_live"
+                         j:permissionNames="jahiaForgeManageGitModule jcr:read_default jcr:read_live"
                          j:privilegedAccess="true"
                          j:roleGroup="site-role"
                          jcr:primaryType="jnt:role">
-        <j:translation_en jcr:description="Reads and writes the modules of a company, registers their git repository and refreshes them"
+        <j:translation_en jcr:description="Reads the modules of a company, registers their git repository and manages them through the store"
                           jcr:language="en"
                           jcr:primaryType="jnt:translation"
                           jcr:title="Private App Store module manager"/>

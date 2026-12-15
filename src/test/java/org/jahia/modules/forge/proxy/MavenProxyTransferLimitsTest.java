@@ -3,8 +3,10 @@ package org.jahia.modules.forge.proxy;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import org.apache.hc.client5.http.config.Configurable;
+import org.apache.hc.client5.http.classic.methods.HttpGet;
 import org.apache.hc.client5.http.config.RequestConfig;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.client5.http.impl.classic.CloseableHttpResponse;
 import org.apache.hc.client5.http.impl.classic.HttpClients;
 import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManager;
 import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
@@ -36,6 +38,10 @@ import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.concurrent.CountDownLatch;
@@ -232,6 +238,98 @@ class MavenProxyTransferLimitsTest {
 
     // ------------------------------------------------------------------------------------ helpers
 
+    @Test
+    @DisplayName("a checked relay sends the body whose SHA-256 is the stated one, as a download")
+    void checkedRelay_statedArchive_relayedWhole() throws Exception {
+        upstream = Upstream.FAST;
+
+        Call call = relayChecked(sha256Of(fastBody));
+
+        assertThat(call.failure).isNull();
+        assertThat(call.relayed).isTrue();
+        assertThat(call.body.toByteArray()).isEqualTo(fastBody);
+        verify(call.response).setContentLengthLong(fastBody.length);
+        verify(call.response).setHeader("X-Content-Type-Options", "nosniff");
+        verify(call.response, never()).sendError(anyInt());
+    }
+
+    @Test
+    @DisplayName("a checked relay answers 502 for another SHA-256, relays no byte and leaves no temporary file")
+    void checkedRelay_anotherArchive_refused() throws Exception {
+        upstream = Upstream.FAST;
+        long before = temporaryFiles();
+
+        Call call = relayChecked(sha256Of(new byte[]{1}));
+
+        assertThat(call.relayed).isTrue();
+        assertThat(call.body.size()).isZero();
+        verify(call.response).sendError(HttpServletResponse.SC_BAD_GATEWAY);
+        assertThat(temporaryFiles()).isEqualTo(before);
+    }
+
+    @Test
+    @DisplayName("a checked relay answers the error of the upstream without reading its body")
+    void checkedRelay_upstreamError_answered() throws Exception {
+        upstream = Upstream.ERROR_WITH_SLOW_BODY;
+
+        Call call = relayChecked(sha256Of(fastBody));
+
+        assertThat(call.relayed).isFalse();
+        assertThat(call.body.size()).isZero();
+        assertThat(call.millis).isLessThan(PROMPT_MS);
+        verify(call.response).sendError(HttpServletResponse.SC_NOT_FOUND);
+    }
+
+    @Test
+    @DisplayName("a checked relay refuses a body announced larger than the cap, and leaves no temporary file")
+    void checkedRelay_announcedOversize_refused() throws Exception {
+        upstream = Upstream.ANNOUNCED_OVERSIZE;
+        long before = temporaryFiles();
+
+        Call call = relayChecked(sha256Of(fastBody));
+
+        assertThat(call.failure).isInstanceOf(UncheckedIOException.class);
+        assertThat(call.body.size()).isZero();
+        assertThat(temporaryFiles()).isEqualTo(before);
+    }
+
+    /** Runs the checked relay of a git-backed version on one answer of the upstream. */
+    private Call relayChecked(String sha256) {
+        return assertTimeoutPreemptively(HANG_GUARD, () -> {
+            Call call = new Call();
+            when(call.response.getOutputStream()).thenReturn(sink(call.body));
+            String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/repo/m-1.0.jar";
+            long start = System.nanoTime();
+            CloseableHttpResponse answer = client.execute(new HttpGet(url));
+            try {
+                call.relayed = proxy(DEADLINE_MS).relayChecked(answer, call.response,
+                        System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(DEADLINE_MS), sha256, url);
+            } catch (IOException e) {
+                call.failure = new UncheckedIOException(e);
+            } finally {
+                // A body that is not read to its end is dropped with its connection, as the proxy does.
+                pool.close(org.apache.hc.core5.io.CloseMode.IMMEDIATE);
+            }
+            call.millis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+            return call;
+        });
+    }
+
+    private static String sha256Of(byte[] content) throws Exception {
+        StringBuilder hex = new StringBuilder();
+        for (byte b : MessageDigest.getInstance("SHA-256").digest(content)) {
+            hex.append(String.format("%02x", b));
+        }
+        return hex.toString();
+    }
+
+    /** The temporary files the checked relay buffers an artefact in. */
+    private static long temporaryFiles() throws IOException {
+        try (java.util.stream.Stream<Path> files = Files.list(Paths.get(System.getProperty("java.io.tmpdir")))) {
+            return files.filter(file -> file.getFileName().toString().startsWith("mavenproxy-")).count();
+        }
+    }
+
     private void assertConnectionDropped() throws InterruptedException {
         assertThat(connectionDropped.await(5, TimeUnit.SECONDS)).as("the upstream saw its connection closed").isTrue();
         assertThat(pool.getTotalStats().getLeased()).isZero();
@@ -255,6 +353,7 @@ class MavenProxyTransferLimitsTest {
         final ByteArrayOutputStream body = new ByteArrayOutputStream();
         long millis;
         RuntimeException failure;
+        Boolean relayed;
     }
 
     /** Runs doGet as a caller who can read the repository, in this thread (the static mock is per thread). */

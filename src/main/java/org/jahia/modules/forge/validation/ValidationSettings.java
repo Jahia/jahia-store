@@ -1,26 +1,3 @@
-/*
- * ==========================================================================================
- * =                            JAHIA'S ENTERPRISE DISTRIBUTION                             =
- * ==========================================================================================
- *
- *                                  http://www.jahia.com
- *
- * JAHIA'S ENTERPRISE DISTRIBUTIONS LICENSING - IMPORTANT INFORMATION
- * ==========================================================================================
- *
- *     Copyright (C) 2002-2026 Jahia Solutions Group. All rights reserved.
- *
- *     This file is part of a Jahia's Enterprise Distribution.
- *
- *     Jahia's Enterprise Distributions must be used in accordance with the terms
- *     contained in the Jahia Solutions Group Terms & Conditions as well as
- *     the Jahia Sustainable Enterprise License (JSEL).
- *
- *     For questions regarding licensing, production usage...
- *     please contact our team at sales@jahia.com or go to http://www.jahia.com/license.
- *
- * ==========================================================================================
- */
 package org.jahia.modules.forge.validation;
 
 import java.util.Map;
@@ -57,7 +34,12 @@ public class ValidationSettings {
 
     void apply(Map<String, Object> properties) {
         Object value = properties == null ? null : properties.get(P_REQUIRE_APPROVAL);
-        requireApproval = value == null || String.valueOf(value).isBlank() || Boolean.parseBoolean(String.valueOf(value).trim());
+        String text = value == null ? "" : String.valueOf(value).trim();
+        // Only the value false turns the approval off: a typo keeps the gate.
+        requireApproval = !"false".equalsIgnoreCase(text);
+        if (!text.isEmpty() && !"true".equalsIgnoreCase(text) && !"false".equalsIgnoreCase(text)) {
+            LOGGER.warn("Validation of the versions: {}={} is neither true nor false, so the approval stays required", P_REQUIRE_APPROVAL, text);
+        }
         LOGGER.info("Validation of the versions: a version {} approved before it is published",
                 requireApproval ? "must be" : "need not be");
     }

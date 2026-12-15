@@ -103,7 +103,7 @@ ValueList.propTypes = {
 /** The Jahia groups of a company: the ones chosen, and a search of the groups of Jahia that adds one. */
 function GroupList({siteKey, values, onChange, t}) {
     const [term, setTerm] = useState('');
-    const [search, {data, loading}] = useLazyQuery(SEARCH_GROUPS, {fetchPolicy: 'network-only'});
+    const [search, {data, loading, error}] = useLazyQuery(SEARCH_GROUPS, {fetchPolicy: 'network-only'});
     const found = data && data.forge && data.forge.searchPrincipals;
     const run = () => term.trim() && search({variables: {siteKey, searchTerm: term.trim()}});
 
@@ -139,7 +139,8 @@ function GroupList({siteKey, values, onChange, t}) {
                     onClick={run}
                 />
             </div>
-            {found && found.length === 0 && <Typography variant="caption">{t('companies.groups.none')}</Typography>}
+            {error && <div role="alert" data-company-search-error=""><Typography variant="caption">{error.message}</Typography></div>}
+            {!error && found && found.length === 0 && <Typography variant="caption">{t('companies.groups.none')}</Typography>}
             {found && found.length > 0 && (
                 <div className={styles.companies_results}>
                     {found.filter(group => !values.includes(group.name)).map(group => (
@@ -218,7 +219,12 @@ export function Companies({siteKey}) {
         }
 
         try {
-            await deleteCompany({variables: {siteKey, id: company.id}});
+            const result = await deleteCompany({variables: {siteKey, id: company.id}});
+            if (!(result.data && result.data.forge && result.data.forge.deleteCompany)) {
+                setStatus({type: 'danger', message: t('companies.notDeleted', {name: company.name})});
+                return;
+            }
+
             setStatus({type: 'success', message: t('companies.deleted', {name: company.name})});
             if (edited && edited.id === company.id) {
                 setEdited(null);

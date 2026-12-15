@@ -1,3 +1,5 @@
+import {waitForReload} from '../support/reload';
+
 /**
  * The page of a module in the storefront: its header, its tabs, its versions dialog, and the bar
  * the editors of a git-backed module get. Every selector of the page lives here.
@@ -6,16 +8,6 @@ export class ModulePage {
     static visit(siteKey: string, moduleName: string): ModulePage {
         cy.visit(`/cms/render/live/en/sites/${siteKey}/contents/modules-repository/${moduleName}.html`);
         return new ModulePage();
-    }
-
-    /** The page is not there: the storefront answers an error page for a module that is gone. */
-    static expectGone(siteKey: string, moduleName: string): void {
-        cy.request({
-            url: `/cms/render/live/en/sites/${siteKey}/contents/modules-repository/${moduleName}.html`,
-            failOnStatusCode: false
-        })
-            .its('status')
-            .should('eq', 404);
     }
 
     expectTitle(title: string): ModulePage {
@@ -65,11 +57,6 @@ export class ModulePage {
         return new ModuleTab(title);
     }
 
-    expectNoTab(title: string): ModulePage {
-        cy.get('[role="tablist"][aria-label="Module sections"]').should('not.contain.text', title);
-        return this;
-    }
-
     /** The page offers no version at all: nothing is released. */
     expectNoVersions(): ModulePage {
         cy.get('h1', {timeout: 20000});
@@ -104,10 +91,9 @@ export class ModulePage {
         return this;
     }
 
-    /** Press "Refresh from git" and wait for the page to reload with the new reading. */
     /** Choose a status for a git-backed module; the page reloads with the status. */
     setGitStatus(status: string): ModulePage {
-        this.waitForReload(() => cy.get('[data-git-status-ready="true"] [data-git-status]', {timeout: 20000}).select(status));
+        waitForReload(() => cy.get('[data-git-status-ready="true"] [data-git-status]', {timeout: 20000}).select(status));
         return this;
     }
 
@@ -117,35 +103,22 @@ export class ModulePage {
         return this;
     }
 
+    /** Press "Refresh from git" and wait for the page to reload with the new reading. */
     refreshFromGit(): ModulePage {
-        this.waitForReload(() => cy.get('[data-git-refresh-ready="true"] [data-git-refresh]', {timeout: 20000}).click());
+        waitForReload(() => cy.get('[data-git-refresh-ready="true"] [data-git-refresh]', {timeout: 20000}).click());
         return this;
     }
 
     /** Press "Remove from the store" and confirm; the browser lands on the My modules page. */
     removeFromStore(): void {
         // The removal ends with a page load, which would break an assertion pending on the location.
-        this.waitForReload(() => {
+        waitForReload(() => {
             cy.get('[data-module-delete="git"][data-module-delete-ready="true"]', {timeout: 20000}).within(() => {
                 cy.get('button').first().click();
                 cy.get('button.store-btn--danger').click();
             });
         });
         cy.location('pathname', {timeout: 30000}).should('include', 'my-modules.html');
-    }
-
-    /**
-     * Stamp the window, act, and wait until the stamp is gone: a reload replaces the window, and
-     * a DOM node would detach mid-navigation.
-     */
-    private waitForReload(action: () => void): void {
-        cy.window().then(w => {
-            (w as unknown as {__beforeReload?: boolean}).__beforeReload = true;
-        });
-        action();
-        cy.window({timeout: 30000}).should(w => {
-            expect((w as unknown as {__beforeReload?: boolean}).__beforeReload).to.be.undefined;
-        });
     }
 }
 
@@ -302,15 +275,7 @@ export class VersionEntry {
 
     /** Press "Start the validation" or "Validate again": the store runs the checks and the page reloads. */
     validate(): VersionEntry {
-        // Stamp the window, click, and wait until the stamp is gone: a reload replaces the window,
-        // whereas a DOM node would detach mid-navigation.
-        cy.window().then(w => {
-            (w as unknown as {__beforeReload?: boolean}).__beforeReload = true;
-        });
-        this.entry().find(`[data-request-validation="${this.number}"][data-request-validation-ready="true"] button`, {timeout: 20000}).click();
-        cy.window({timeout: 30000}).should(w => {
-            expect((w as unknown as {__beforeReload?: boolean}).__beforeReload).to.be.undefined;
-        });
+        waitForReload(() => this.entry().find(`[data-request-validation="${this.number}"][data-request-validation-ready="true"] button`, {timeout: 20000}).click());
         return this;
     }
 

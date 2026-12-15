@@ -14,8 +14,9 @@ import org.jahia.services.content.JCRTemplate;
 /**
  * Keeps the archive of a version of a git-backed module in the JCR, under the copy of its module:
  * {@code <folder>/<module>/<version>}, the folder being the one of the store or the one of a company. The store downloads an archive once,
- * when it validates the version, and serves that archive from then on: a download never calls the
- * host of the archive, and every node of a cluster serves the same bytes.
+ * when it validates the version, and serves that archive from then on: a download of a version
+ * whose archive the store keeps never calls the host of the archive, and every node of a cluster
+ * serves the same bytes.
  */
 public final class JcrArtefactStorage {
 

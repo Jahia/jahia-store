@@ -51,7 +51,8 @@ The validation of a version is a `jnt:forgeValidation` node under
 `<site>/contents/validations/<module>/<version>`, with one `jnt:forgeValidationCheck` child per
 check. The record of a module whose data a company holds lives with that data instead, under
 `<site>/companies/<company>/modules/<groupId>.<module>/validations/<version>`, as
-[`companies.md`](companies.md) states. The store writes it in a system session, in the default workspace and in the live one, so
+[`companies.md`](companies.md) states. A store developer writes no record: the store denies their
+role on the folders of the records, as `companies.md` states. The store writes it in a system session, in the default workspace and in the live one, so
 the storefront reads it beside the version whatever the rights of the user who asked, and whether
 the version is a local node or one of a git-backed module, which the store never writes. A record
 is the store's own: no publication is involved.
@@ -64,7 +65,8 @@ is the store's own: no publication is involved.
 | `sha256` | The SHA-256 the version stated for its archive when it was validated, empty for an archive the store holds. |
 | `fingerprint` | The fingerprint of a git-backed version when it was validated, empty for an uploaded version. |
 | `requestedBy`, `requestedAt` | Who asked for the validation, and when. |
-| `reason` | The reason an administrator gave when invalidating the version. |
+| `reason` | Why the version was invalidated: the reason of an administrator, a changed archive or the rule of a company. |
+| `rejectedByRule` | True when a rule of the store rejected the version, which no answer to a check lifts. |
 
 | Property of a check | Meaning |
 |---|---|

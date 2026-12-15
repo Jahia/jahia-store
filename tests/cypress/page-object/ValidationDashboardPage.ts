@@ -1,3 +1,5 @@
+import {waitForReload} from '../support/reload';
+
 /**
  * The validation dashboard of the store, for its administrators: the versions waiting for a
  * check, the rejected ones, the approved ones. Every selector of the page lives here.
@@ -82,13 +84,7 @@ export class DashboardRecord {
 
     /** Act, and wait until the page that the action reloads replaced the window. */
     private reloading(action: () => void): void {
-        cy.window().then(w => {
-            (w as unknown as {__beforeAction?: boolean}).__beforeAction = true;
-        });
-        action();
-        cy.window({timeout: 60000}).should(w => {
-            expect((w as unknown as {__beforeAction?: boolean}).__beforeAction, 'the page reloaded').to.be.undefined;
-        });
+        waitForReload(action, 60000);
         // The page confirms the action on the table of the module once it is back.
         cy.get(`[data-validation-table="${this.moduleName}"] [data-validation-feedback="saved"]`, {timeout: 20000})
             .should('contain.text', this.version);

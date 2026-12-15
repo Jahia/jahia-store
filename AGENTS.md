@@ -18,10 +18,10 @@ contract.
 - This module ALSO ships the **jContent admin app** (`src/javascript/`,
   React 18 + Moonstone + Apollo, a webpack Module-Federation remote built by the
   `frontend-maven-plugin`). It registers the **Store administration** entry in the
-  Jahia site administration with Settings / Categories / Roles nested under it.
+  Jahia site administration with Settings / Categories / Roles / Companies nested under it.
   ⚠️ jContent composes a child admin route's target as **`<section>-<parentRoute>`**:
   the parent `forgeAdministration` targets `administration-sites:998`
-  (`isSelectable:false`), and the three leaves target
+  (`isSelectable:false`), and the four leaves target
   `administration-sites-forgeAdministration:NN` — NOT `forgeAdministration:NN`
   (which silently orphans them). Route *keys* (and thus admin URLs) are unchanged.
 

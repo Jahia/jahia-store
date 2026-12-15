@@ -1,26 +1,3 @@
-/*
- * ==========================================================================================
- * =                            JAHIA'S ENTERPRISE DISTRIBUTION                             =
- * ==========================================================================================
- *
- *                                  http://www.jahia.com
- *
- * JAHIA'S ENTERPRISE DISTRIBUTIONS LICENSING - IMPORTANT INFORMATION
- * ==========================================================================================
- *
- *     Copyright (C) 2002-2026 Jahia Solutions Group. All rights reserved.
- *
- *     This file is part of a Jahia's Enterprise Distribution.
- *
- *     Jahia's Enterprise Distributions must be used in accordance with the terms
- *     contained in the Jahia Solutions Group Terms & Conditions as well as
- *     the Jahia Sustainable Enterprise License (JSEL).
- *
- *     For questions regarding licensing, production usage...
- *     please contact our team at sales@jahia.com or go to http://www.jahia.com/license.
- *
- * ==========================================================================================
- */
 package org.jahia.modules.forge.actions;
 
 import javax.jcr.RepositoryException;
@@ -81,8 +58,6 @@ public class RefreshGitModule extends Action {
 
     @Reference
     private ValidationService validationService;
-    private static final String ERR_NOT_GIT = "forge.gitModule.error.not.git";
-    private static final String ERR_NOT_OWNER = "forge.gitModule.error.not.owner";
     private static final String ERR_REFRESH = "forge.gitModule.error.refresh";
 
     @Activate
@@ -103,8 +78,8 @@ public class RefreshGitModule extends Action {
         final boolean onVersion = target.isNodeType("jnt:forgeModuleVersion");
         final JCRNodeWrapper module = onVersion ? target.getParent() : target;
         final String version = onVersion && target.hasProperty("versionNumber") ? target.getProperty("versionNumber").getString() : null;
-        if (!module.isNodeType("jnt:forgeModule") || module.getProvider().isDefault()) {
-            return GitModuleActions.error(session, ERR_NOT_GIT);
+        if (!GitModuleActions.isGitModule(module)) {
+            return GitModuleActions.error(session, GitModuleActions.ERR_NOT_GIT);
         }
         final String name = module.getName();
         final String username = session.getUser().getUsername();
@@ -112,10 +87,10 @@ public class RefreshGitModule extends Action {
         try {
             dataSource = managedDataSource(renderContext, session, module);
         } catch (NotOwnerException e) {
-            return GitModuleActions.error(session, ERR_NOT_OWNER);
+            return GitModuleActions.error(session, GitModuleActions.ERR_NOT_OWNER);
         }
         if (dataSource == null) {
-            return GitModuleActions.error(session, ERR_NOT_GIT);
+            return GitModuleActions.error(session, GitModuleActions.ERR_NOT_GIT);
         }
 
         final GitModule reading;
@@ -127,12 +102,7 @@ public class RefreshGitModule extends Action {
         }
         // A version new to the store goes through the validation before it reaches the public.
         final List<ModuleArtifact> artifacts = GitModuleRegistrations.artifactsOf(renderContext.getSite().getSiteKey(), reading);
-        for (ModuleArtifact artifact : artifacts) {
-            if (artifact.getVersion().equals(version)) {
-                validationService.request(artifact, username);
-            }
-        }
-        final List<String> notValidated = validationService.requestMissing(artifacts, username);
+        final List<String> notValidated = validationService.requestAfterRefresh(artifacts, version, username);
         CacheHelper.flushOutputCachesForPath(renderContext.getSite().getPath(), true);
         LOGGER.info("RefreshGitModule: {} refreshed the git-backed module {}: {} versions", username, name, reading.getVersions().size());
         // The versions the store could not validate stay out of the public: the answer names them.
@@ -174,7 +144,7 @@ public class RefreshGitModule extends Action {
             JCRNodeWrapper mount = GitModuleRegistrations.mountOf(systemSession, systemSession.getNode(repositoryPath), name);
             return mount == null ? null
                     : new Registration(GitModuleRegistrations.registeredBy(mount), GitModuleRegistrations.dataSourceOf(mount),
-                    mount.hasProperty(GitStoreProviderFactory.P_COMPANY) ? mount.getProperty(GitStoreProviderFactory.P_COMPANY).getString() : null);
+                    mount.getPropertyAsString(GitStoreProviderFactory.P_COMPANY));
         });
         if (registration == null) {
             return null;

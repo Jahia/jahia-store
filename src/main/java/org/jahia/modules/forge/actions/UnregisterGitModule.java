@@ -1,26 +1,3 @@
-/*
- * ==========================================================================================
- * =                            JAHIA'S ENTERPRISE DISTRIBUTION                             =
- * ==========================================================================================
- *
- *                                  http://www.jahia.com
- *
- * JAHIA'S ENTERPRISE DISTRIBUTIONS LICENSING - IMPORTANT INFORMATION
- * ==========================================================================================
- *
- *     Copyright (C) 2002-2026 Jahia Solutions Group. All rights reserved.
- *
- *     This file is part of a Jahia's Enterprise Distribution.
- *
- *     Jahia's Enterprise Distributions must be used in accordance with the terms
- *     contained in the Jahia Solutions Group Terms & Conditions as well as
- *     the Jahia Sustainable Enterprise License (JSEL).
- *
- *     For questions regarding licensing, production usage...
- *     please contact our team at sales@jahia.com or go to http://www.jahia.com/license.
- *
- * ==========================================================================================
- */
 package org.jahia.modules.forge.actions;
 
 import java.util.List;
@@ -59,8 +36,6 @@ import org.slf4j.LoggerFactory;
 public class UnregisterGitModule extends Action {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(UnregisterGitModule.class);
-    private static final String ERR_NOT_GIT = "forge.gitModule.error.not.git";
-    private static final String ERR_NOT_OWNER = "forge.gitModule.error.not.owner";
 
     @Reference
     private ValidationService validationService;
@@ -80,8 +55,8 @@ public class UnregisterGitModule extends Action {
                                   JCRSessionWrapper session, Map<String, List<String>> parameters, URLResolver urlResolver)
             throws Exception {
         final JCRNodeWrapper module = resource.getNode();
-        if (!module.isNodeType("jnt:forgeModule") || module.getProvider().isDefault()) {
-            return GitModuleActions.error(session, ERR_NOT_GIT);
+        if (!GitModuleActions.isGitModule(module)) {
+            return GitModuleActions.error(session, GitModuleActions.ERR_NOT_GIT);
         }
         final JCRNodeWrapper repository = module.getParent();
         final String name = module.getName();
@@ -89,10 +64,10 @@ public class UnregisterGitModule extends Action {
         // Who refreshes the module removes it: its developer, who holds the role of its company, or who manages the store.
         try {
             if (!RefreshGitModule.managesRegistration(renderContext, session, module)) {
-                return GitModuleActions.error(session, ERR_NOT_GIT);
+                return GitModuleActions.error(session, GitModuleActions.ERR_NOT_GIT);
             }
         } catch (RefreshGitModule.NotOwnerException e) {
-            return GitModuleActions.error(session, ERR_NOT_OWNER);
+            return GitModuleActions.error(session, GitModuleActions.ERR_NOT_OWNER);
         }
         final String repositoryPath = repository.getPath();
         final String siteKey = renderContext.getSite().getSiteKey();
@@ -101,7 +76,7 @@ public class UnregisterGitModule extends Action {
         String outcome = JCRTemplate.getInstance().doExecuteWithSystemSession(systemSession -> {
             JCRNodeWrapper mount = GitModuleRegistrations.mountOf(systemSession, systemSession.getNode(repositoryPath), name);
             if (mount == null) {
-                return ERR_NOT_GIT;
+                return GitModuleActions.ERR_NOT_GIT;
             }
             return GitModuleRegistrations.remove(systemSession, mount, siteKey, name) ? null : COPY_STAYS;
         });

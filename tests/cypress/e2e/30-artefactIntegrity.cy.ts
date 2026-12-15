@@ -157,6 +157,46 @@ describe('Integrity of the archives of a git-backed module', () => {
         cy.request(proxyUrl(siteKey, checkedModule, '1.0.0')).its('body').should('eq', firstArchive);
     });
 
+    it('the developer who registered the module neither approves a version nor deletes an archive by a write of their own', () => {
+        const data = `/sites/${siteKey}/contents/git-store-data/${checkedModule.groupId}.${checkedModule.name}`;
+        const record = `/sites/${siteKey}/contents/validations/${checkedModule.name}/1.2.0`;
+        const attempts: {document: string; path: string}[] = [
+            {document: 'mutateNode(pathOrId: $path) { mutateProperty(name: "status") { setValue(value: "approved") } }', path: record},
+            {document: 'deleteNode(pathOrId: $path)', path: record},
+            {document: 'deleteNode(pathOrId: $path)', path: `${data}/1.0.0`},
+            {document: 'mutateNode(pathOrId: $path) { mutateProperty(name: "gitUrl") { setValue(value: "https://rogue.example.com/repo") } }', path: data},
+            {document: 'addNode(parentPathOrId: $path, name: "rogue", primaryNodeType: "jnt:forgeGitCopy") { uuid }', path: `/sites/${siteKey}/contents/git-store-data`}
+        ];
+        for (const {document, path} of attempts) {
+            for (const workspace of ['EDIT', 'LIVE']) {
+                cy.apolloClient(developer, {log: false, setCurrentApolloClient: false})
+                    .apollo({mutation: gql`mutation ($path: String!) { jcr(workspace: ${workspace}) { ${document} } }`, variables: {path}, errorPolicy: 'all'})
+                    .then(result => {
+                        expect(result.errors, `in ${workspace} on ${path}: ${document.slice(0, 40)}`).to.not.be.undefined;
+                    });
+            }
+        }
+
+        for (const workspace of ['default', 'live']) {
+            cy.request({method: 'DELETE', url: `/repository/${workspace}${data}/1.0.0`, auth: {user: developer.username, pass: developer.password}, failOnStatusCode: false})
+                .its('status').should('be.gte', 400);
+        }
+
+        cy.login();
+        for (const workspace of ['EDIT', 'LIVE'] as const) {
+            getNodeByPath(record, ['status'], 'en', [], workspace, {fetchPolicy: 'no-cache'})
+                .its('data.jcr.nodeByPath.properties.0.value').should('eq', 'rejected');
+        }
+
+        getNodeByPath(`${data}/1.0.0`, ['sha256'], 'en', [], 'EDIT', {fetchPolicy: 'no-cache'})
+            .its('data.jcr.nodeByPath.properties.0.value').should('eq', firstSha256);
+        getNodeByPath(`/sites/${siteKey}/contents/git-store-data/rogue`, [], 'en', [], 'EDIT', {errorPolicy: 'all', fetchPolicy: 'no-cache'})
+            .its('data.jcr.nodeByPath').should('not.exist');
+        // The host of the archive lost it in the test before: the store still serves the one it kept.
+        cy.logout();
+        cy.request(proxyUrl(siteKey, checkedModule, '1.0.0')).its('body').should('eq', firstArchive);
+    });
+
     it('the store serves no archive of a version that is not public, of one that states no SHA-256, or under another group id', () => {
         // A visitor gets no archive of a rejected version.
         cy.logout();

@@ -43,9 +43,21 @@ store first. An uploaded module has no company folder yet.
 ## The role of a company
 
 The role `store-module-manager` is what a group of a company holds on the node of the company and
-on its folder. It gives the read and the write of these nodes in both workspaces, and the
-permission `jahiaForgeManageGitModule`: to register a git repository for the company, and to
-refresh its modules and their versions. It carries no permission on the ACL. A store administrator
+on its folder. It gives the read of these nodes in both workspaces, and the permission
+`jahiaForgeManageGitModule`: to register a git repository for the company, to refresh its modules
+and their versions, to set their status and to remove them. It gives no write of the JCR: the
+folder holds the rules of the company, the validation records and the archives that the store
+trusts, and the store writes them itself, in the actions that check the permission.
+
+## Who writes the data of the store
+
+The store alone writes the folders that hold what it trusts: `<site>/companies`,
+`<site>/contents/git-store-data` and `<site>/contents/validations`. The role `store-developer`
+writes the live workspace of the whole site, so the store denies that role on these three
+folders to each user and group that holds it, in both workspaces, as it does on the folder of the
+security advisories. It applies the denial when it creates a folder, when the module starts, and
+when the roles of the site change. A store administrator and a site administrator keep their
+write there. A store administrator
 holds the same permission on the whole store. A user needs no other role of the store to register
 a repository for their company and to refresh it.
 
@@ -89,4 +101,5 @@ companies. `mutation { forge { saveCompany(siteKey, id, name, groupIds, groups, 
 creates a company, or updates the one of the given `id`. `query { forge { myCompanyGroups(siteKey)
 { group companyId companyName } } }` lists the groups of the caller that a company names, for any
 logged-in user. `mutation { forge { deleteCompany(siteKey,
-id) } }` removes one. The three need the permission `siteAdminForgeSettings` on the site.
+id) } }` removes one. `companies`, `saveCompany` and `deleteCompany` need the permission
+`siteAdminForgeSettings` on the site.

@@ -243,8 +243,9 @@ its `sha256` changes.
 
 Some of what the page shows belongs to the store, and no field of `store.json` sets it:
 
-- the status of the module, which is `community`, and the "supported by Jahia" and "reviewed by
-  Jahia" marks;
+- the status of the module, which the store sets: `community` until the developer who registered
+  the module or an administrator of the store chooses another, with the "supported by Jahia" and
+  "reviewed by Jahia" marks;
 - the validation of each version, which the administrators of the store answer;
 - the removal of the module from the store, which you or an administrator ask for on the page of
   the module. It leaves the repository untouched.

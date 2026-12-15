@@ -28,9 +28,8 @@ jsErrorsLogger.setAllowedJsWarnings([
     'No satisfying version'
 ]);
 
-// eslint-disable-next-line @typescript-eslint/no-var-requires
 require('cypress-terminal-report/src/installLogsCollector')();
-// eslint-disable-next-line @typescript-eslint/no-var-requires
+
 require('@jahia/cypress/dist/support/registerSupport').registerSupport();
 
 // A version reaches the public once its validation approves it (jahia-store docs/validation.md).

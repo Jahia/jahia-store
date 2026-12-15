@@ -1,30 +1,8 @@
-/*
- * ==========================================================================================
- * =                            JAHIA'S ENTERPRISE DISTRIBUTION                             =
- * ==========================================================================================
- *
- *                                  http://www.jahia.com
- *
- * JAHIA'S ENTERPRISE DISTRIBUTIONS LICENSING - IMPORTANT INFORMATION
- * ==========================================================================================
- *
- *     Copyright (C) 2002-2026 Jahia Solutions Group. All rights reserved.
- *
- *     This file is part of a Jahia's Enterprise Distribution.
- *
- *     Jahia's Enterprise Distributions must be used in accordance with the terms
- *     contained in the Jahia Solutions Group Terms & Conditions as well as
- *     the Jahia Sustainable Enterprise License (JSEL).
- *
- *     For questions regarding licensing, production usage...
- *     please contact our team at sales@jahia.com or go to http://www.jahia.com/license.
- *
- * ==========================================================================================
- */
 package org.jahia.modules.forge.validation;
 
 import org.slf4j.LoggerFactory;
 import org.slf4j.Logger;
+import org.jahia.modules.forge.security.StoreFolders;
 import org.jahia.services.content.JCRTemplate;
 import org.jahia.modules.forge.git.JcrStoreCopyStorage;
 import java.util.ArrayList;
@@ -108,10 +86,16 @@ public final class ValidationRecords {
      */
     private static JCRNodeWrapper moduleFolderNode(JCRSessionWrapper session, String siteKey, String moduleName) throws RepositoryException {
         String path = moduleFolder(siteKey, moduleName);
+        String sitePath = JahiaSitesService.SITES_JCR_PATH + FileSystem.SEPARATOR + siteKey;
+        String[] trusted = {folderPath(siteKey), sitePath + "/companies"};
+        for (String folder : trusted) {
+            if (session.nodeExists(folder)) {
+                StoreFolders.lock(session.getNode(folder));
+            }
+        }
         if (session.nodeExists(path)) {
             return session.getNode(path);
         }
-        String sitePath = JahiaSitesService.SITES_JCR_PATH + FileSystem.SEPARATOR + siteKey;
         JCRNodeWrapper node = session.getNode(sitePath);
         for (String name : StringUtils.split(path.substring(sitePath.length()), '/')) {
             if (node.hasNode(name)) {
@@ -131,6 +115,9 @@ public final class ValidationRecords {
                 node = node.addNode(name, "jnt:forgeCompanies");
             } else {
                 node = node.addNode(name, CONTENT_FOLDER);
+            }
+            if (java.util.Arrays.asList(trusted).contains(node.getPath())) {
+                StoreFolders.lock(node);
             }
         }
         return node;
@@ -197,20 +184,26 @@ public final class ValidationRecords {
         return session.nodeExists(path) ? read(session.getNode(path)) : null;
     }
 
+    /** The status a node states, and pending for a node that states none or one the store does not know. */
+    private static ValidationStatus statusOf(JCRNodeWrapper node) throws RepositoryException {
+        ValidationStatus status = ValidationStatus.of(string(node, P_STATUS));
+        return status == null ? ValidationStatus.PENDING : status;
+    }
+
     public static ValidationRecord read(JCRNodeWrapper node) throws RepositoryException {
         List<ValidationRecord.Check> checks = new ArrayList<>();
         for (JCRNodeWrapper child : node.getNodes()) {
             if (child.isNodeType(TYPE_CHECK)) {
                 checks.add(new ValidationRecord.Check(string(child, P_CHECK_KEY), string(child, P_LABEL), string(child, P_DESCRIPTION),
                         child.hasProperty(P_STEP_ORDER) ? (int) child.getProperty(P_STEP_ORDER).getLong() : 100,
-                        ValidationStatus.of(string(child, P_STATUS)), strings(child, P_COMMENTS), string(child, P_PROMPT),
+                        statusOf(child), strings(child, P_COMMENTS), string(child, P_PROMPT),
                         string(child, P_UPDATED_BY), date(child, P_UPDATED_AT)));
             }
         }
         checks.sort((a, b) -> a.getOrder() != b.getOrder() ? Integer.compare(a.getOrder(), b.getOrder()) : a.getKey().compareTo(b.getKey()));
         String siteKey = StringUtils.substringBetween(node.getPath(), JahiaSitesService.SITES_JCR_PATH + "/", "/");
         return new ValidationRecord(siteKey, string(node, P_MODULE), string(node, P_VERSION),
-                ValidationStatus.of(string(node, P_STATUS)), string(node, P_ARTIFACT_URL), string(node, P_SHA256),
+                statusOf(node), string(node, P_ARTIFACT_URL), string(node, P_SHA256),
                 string(node, P_FINGERPRINT),
                 string(node, P_REQUESTED_BY),
                 date(node, P_REQUESTED_AT), string(node, P_REASON), checks);

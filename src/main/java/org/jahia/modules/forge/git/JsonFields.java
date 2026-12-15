@@ -187,16 +187,22 @@ final class JsonFields {
 
     /** Refuse a value that is not an absolute http or https URL. */
     static void checkUrl(String where, String field, String value) {
+        httpUrl(where + " field '" + field + "'", value);
+    }
+
+    /** The value as a URI; refused, in a message that starts with {@code what}, unless it is an absolute http or https URL. */
+    static URI httpUrl(String what, String value) {
         URI uri;
         try {
             uri = new URI(value);
         } catch (URISyntaxException e) {
-            throw new StoreManifestException(where + " field '" + field + "' is not a valid URL: " + value, e);
+            throw new StoreManifestException(what + " is not a valid URL: " + value, e);
         }
         String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase();
         if (!uri.isAbsolute() || uri.getHost() == null || !("http".equals(scheme) || "https".equals(scheme))) {
-            throw new StoreManifestException(where + " field '" + field + "' must be an absolute http or https URL: " + value);
+            throw new StoreManifestException(what + " must be an absolute http or https URL: " + value);
         }
+        return uri;
     }
 
     /** The objects of a field that is an array of objects, each named {@code <what> <index>}; empty when absent. */

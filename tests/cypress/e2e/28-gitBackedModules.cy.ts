@@ -212,6 +212,16 @@ describe('A module read from a git repository', () => {
         const page = ModulePage.visit(siteKey, sampleModule.name).expectStatus('community');
         page.setGitStatus('community-reviewed').expectStatus('community-reviewed');
         page.refreshFromGit().expectStatus('community-reviewed');
+        // A status the store does not have is refused, and the module keeps its own.
+        cy.window().then(win => new Cypress.Promise<string>(resolve => {
+            const xhr = new win.XMLHttpRequest();
+            xhr.open('POST', `/cms/render/live/en/sites/${siteKey}/contents/modules-repository/${sampleModule.name}.setGitModuleStatus.do?status=no-such-status`, true);
+            xhr.setRequestHeader('Accept', 'application/json');
+            xhr.onload = () => resolve(xhr.responseText);
+            xhr.onerror = () => resolve('network error');
+            xhr.send();
+        })).should('contain', 'The status must be one of the module statuses of the store');
+        ModulePage.visit(siteKey, sampleModule.name).expectStatus('community-reviewed');
         // A visitor sees the status, and has no control to change it.
         cy.logout();
         ModulePage.visit(siteKey, sampleModule.name).expectStatus('community-reviewed');

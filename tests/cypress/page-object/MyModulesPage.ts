@@ -1,3 +1,5 @@
+import {waitForReload} from '../support/reload';
+
 /**
  * The "My modules" page of the storefront: the modules of the signed-in developer, the upload
  * form and the form that registers a git repository. Every selector of the page lives here.
@@ -21,13 +23,7 @@ export class MyModulesPage {
      * harness injects commands on load that would break a chain pending on a DOM node.
      */
     registerRepository(url: string, branch = ''): MyModulesPage {
-        cy.window().then(w => {
-            (w as unknown as {__beforeRegister?: boolean}).__beforeRegister = true;
-        });
-        this.submitRepository(url, branch);
-        cy.window({timeout: 60000}).should(w => {
-            expect((w as unknown as {__beforeRegister?: boolean}).__beforeRegister, 'the page reloaded').to.be.undefined;
-        });
+        waitForReload(() => this.submitRepository(url, branch), 60000);
         return this;
     }
 

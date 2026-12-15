@@ -8,6 +8,7 @@ import javax.jcr.Binary;
 import javax.jcr.RepositoryException;
 import org.apache.commons.io.IOUtils;
 import org.apache.jackrabbit.core.fs.FileSystem;
+import org.jahia.modules.forge.security.StoreFolders;
 import org.jahia.services.content.JCRCallback;
 import org.jahia.services.content.JCRNodeWrapper;
 import org.jahia.services.content.JCRSessionWrapper;
@@ -48,12 +49,6 @@ public class JcrStoreCopyStorage implements StoreCopyStorage {
     /**
      * @param companyId the company whose folder takes the data of a module the store keeps none of
      *                  yet, or null for the folder of the store
-     */
-    public JcrStoreCopyStorage(String siteKey, String moduleName, String companyId) {
-        this(siteKey, moduleName, companyId, null);
-    }
-
-    /**
      * @param groupId the group id of the module, which scopes the node of a module the store keeps
      *                no data of yet: the node is named {@code <groupId>.<module>}
      */
@@ -171,7 +166,7 @@ public class JcrStoreCopyStorage implements StoreCopyStorage {
                 node = session.getNode(companyFolderPath(siteKey, companyId)).addNode(nodeName(groupId, moduleName), TYPE);
             } else {
                 JCRNodeWrapper contents = session.getNode(folderPath);
-                JCRNodeWrapper folder = contents.hasNode(FOLDER) ? contents.getNode(FOLDER) : contents.addNode(FOLDER, FOLDER_TYPE);
+                JCRNodeWrapper folder = StoreFolders.lock(contents.hasNode(FOLDER) ? contents.getNode(FOLDER) : contents.addNode(FOLDER, FOLDER_TYPE));
                 node = folder.addNode(nodeName(groupId, moduleName), TYPE);
             }
             node.setProperty(P_MODULE, moduleName);

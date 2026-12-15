@@ -1,6 +1,7 @@
 package org.jahia.modules.forge.validation;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -68,5 +69,55 @@ class IntegrityValidatorTest {
                 System.nanoTime() + 60_000_000_000L)).isFalse();
         assertThat(IntegrityValidator.copyWithinLimits(new ByteArrayInputStream(content), new java.io.ByteArrayOutputStream(), 20_000,
                 System.nanoTime() - 1)).isFalse();
+    }
+
+    @Test
+    void anArchiveItsHostDoesNotServeIsRejectedWithTheAnswer() throws Exception {
+        com.sun.net.httpserver.HttpServer server = com.sun.net.httpserver.HttpServer.create(
+                new java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/", exchange -> {
+            exchange.sendResponseHeaders(404, -1);
+            exchange.close();
+        });
+        server.start();
+        try {
+            ValidationResult result = validatorOn().validate(hostedAt(server.getAddress().getPort()));
+
+            assertThat(result.getStatus()).isEqualTo(ValidationStatus.REJECTED);
+            assertThat(result.getComments().get(0)).contains("answers 404");
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void aHostThatDoesNotAnswerIsAFailureOfTheCheckAndNoVerdict() throws Exception {
+        int closedPort;
+        try (java.net.ServerSocket socket = new java.net.ServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress())) {
+            closedPort = socket.getLocalPort();
+        }
+        IntegrityValidator validator = validatorOn();
+        ModuleArtifact artifact = hostedAt(closedPort);
+
+        assertThatThrownBy(() -> validator.validate(artifact))
+                .isInstanceOf(java.io.UncheckedIOException.class)
+                .hasMessageContaining("cannot be downloaded");
+    }
+
+    private static ModuleArtifact hostedAt(int port) {
+        return new ModuleArtifact("store", "my-module", "1.0.0", "org.example", "http://127.0.0.1:" + port + "/my-module-1.0.0.jar",
+                "https://git.example.com/my-module", DigestUtils.sha256Hex(ARCHIVE));
+    }
+
+    /** A validator whose HTTP client is a real one, as the service of Jahia gives. */
+    private static IntegrityValidator validatorOn() throws Exception {
+        org.jahia.services.notification.HttpClientService http = org.mockito.Mockito.mock(org.jahia.services.notification.HttpClientService.class);
+        org.mockito.Mockito.when(http.getHttpClient(org.mockito.ArgumentMatchers.anyString()))
+                .thenReturn(org.apache.hc.client5.http.impl.classic.HttpClients.createDefault());
+        IntegrityValidator validator = new IntegrityValidator();
+        java.lang.reflect.Field field = IntegrityValidator.class.getDeclaredField("httpClientService");
+        field.setAccessible(true);
+        field.set(validator, http);
+        return validator;
     }
 }

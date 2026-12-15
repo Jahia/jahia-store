@@ -1,26 +1,3 @@
-/*
- * ==========================================================================================
- * =                            JAHIA'S ENTERPRISE DISTRIBUTION                             =
- * ==========================================================================================
- *
- *                                  http://www.jahia.com
- *
- * JAHIA'S ENTERPRISE DISTRIBUTIONS LICENSING - IMPORTANT INFORMATION
- * ==========================================================================================
- *
- *     Copyright (C) 2002-2026 Jahia Solutions Group. All rights reserved.
- *
- *     This file is part of a Jahia's Enterprise Distribution.
- *
- *     Jahia's Enterprise Distributions must be used in accordance with the terms
- *     contained in the Jahia Solutions Group Terms & Conditions as well as
- *     the Jahia Sustainable Enterprise License (JSEL).
- *
- *     For questions regarding licensing, production usage...
- *     please contact our team at sales@jahia.com or go to http://www.jahia.com/license.
- *
- * ==========================================================================================
- */
 package org.jahia.modules.forge.validation;
 
 import org.jahia.modules.forge.company.Companies;
@@ -34,6 +11,7 @@ import javax.jcr.RepositoryException;
 import org.apache.commons.lang.StringUtils;
 import org.jahia.api.Constants;
 import org.jahia.services.cache.CacheHelper;
+import org.jahia.services.content.JCRCallback;
 import org.jahia.services.content.JCRNodeWrapper;
 import org.jahia.services.content.JCRSessionWrapper;
 import org.jahia.services.content.JCRTemplate;
@@ -49,7 +27,8 @@ import org.slf4j.LoggerFactory;
  * The validation of the versions of the modules (docs/validation.md): runs every registered
  * {@link ModuleValidator} on a version, keeps the record of each check beside the version, takes
  * the answer of a human for a check that waits for one, and says whether a version may reach the
- * public. Every write runs in a system session and is published, and the statuses are cached.
+ * public. Every write runs in a system session, in the default and the live workspace, and the
+ * statuses are cached.
  */
 @Component(service = ValidationService.class, immediate = true)
 public class ValidationService {
@@ -83,10 +62,6 @@ public class ValidationService {
         List<ModuleValidator> sorted = new ArrayList<>(validators);
         sorted.sort((a, b) -> a.getOrder() != b.getOrder() ? Integer.compare(a.getOrder(), b.getOrder()) : a.getKey().compareTo(b.getKey()));
         return sorted;
-    }
-
-    public ValidationSettings getSettings() {
-        return settings;
     }
 
     /** How the reason starts when a version is rejected for stating another archive than the one the store checked. */
@@ -196,6 +171,21 @@ public class ValidationService {
     }
 
     /**
+     * What follows the refresh of a module: validate again in full the version the caller named,
+     * which downloads its archive again, then {@link #requestMissing}, whose answer is returned.
+     *
+     * @param version the version the caller named, or null
+     */
+    public List<String> requestAfterRefresh(List<ModuleArtifact> artifacts, String version, String user) throws RepositoryException {
+        for (ModuleArtifact artifact : artifacts) {
+            if (artifact.getVersion().equals(version)) {
+                request(artifact, user);
+            }
+        }
+        return requestMissing(artifacts, user);
+    }
+
+    /**
      * True when a version states another SHA-256 than the one of the archive the store checked for
      * it: its integrity check passed with the SHA-256 of the record.
      */
@@ -255,6 +245,9 @@ public class ValidationService {
      * local version is unpublished, a git-backed one stops being served as published.
      */
     public ValidationRecord invalidate(String siteKey, String moduleName, String version, String reason, String by) throws RepositoryException {
+        if (StringUtils.isBlank(reason)) {
+            throw new IllegalArgumentException("An invalidation states its reason");
+        }
         return invalidate(siteKey, moduleName, version, reason, by, false);
     }
 
@@ -357,24 +350,19 @@ public class ValidationService {
         flush(siteKey);
     }
 
-    /** One write of a record, applied to a workspace; returns the node it wrote. */
-    private interface RecordWrite {
-        JCRNodeWrapper apply(JCRSessionWrapper session) throws RepositoryException;
-    }
-
     /**
      * Apply a write in the default workspace, then the same write in the live one, each in a
      * system session, so the storefront reads the record beside the version whatever the rights
      * of the user who asked. The records are the store's own: no publication is involved.
      */
-    private static ValidationRecord writeInBothWorkspaces(RecordWrite write) throws RepositoryException {
+    private static ValidationRecord writeInBothWorkspaces(JCRCallback<JCRNodeWrapper> write) throws RepositoryException {
         ValidationRecord record = JCRTemplate.getInstance().doExecuteWithSystemSession(session -> {
-            JCRNodeWrapper node = write.apply(session);
+            JCRNodeWrapper node = write.doInJCR(session);
             session.save();
             return ValidationRecords.read(node);
         });
         JCRTemplate.getInstance().doExecuteWithSystemSession(null, Constants.LIVE_WORKSPACE, session -> {
-            write.apply(session);
+            write.doInJCR(session);
             session.save();
             return null;
         });

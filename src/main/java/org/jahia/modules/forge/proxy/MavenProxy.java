@@ -77,6 +77,8 @@ import org.springframework.web.util.UriComponentsBuilder;
 /**
  * HTTP servlet exposed on /modules/mavenproxy/{siteName}/** that streams artifacts from the
  * site's configured Maven repository, forwarding credentials from the site's forgeSettings.
+ * A version of a git-backed module has its own branch: the archive the store kept, else the
+ * declared URL checked against its SHA-256 (docs/git-backed-modules.md, Downloads).
  */
 @Component(service = { HttpServlet.class, Servlet.class }, property = { "alias=/mavenproxy" })
 public class MavenProxy extends HttpServlet {
@@ -174,8 +176,8 @@ public class MavenProxy extends HttpServlet {
             // (A blanket "no anonymous" rule used to sit in front of this; it broke downloads on
             // public stores and was redundant with this gate, so it was removed.) The proxy
             // intentionally serves raw Maven coordinates (not only catalogued modules), so the
-            // gate is repository-level, not an allow-list of catalogued artifacts; the only
-            // artifact-level rule is the deny of catalogued DRAFTS below. Residual: a store whose catalogue is
+            // gate is repository-level, not an allow-list of catalogued artifacts; the artifact-level
+            // rules are the deny of catalogued DRAFTS and the branch of a git-backed version, both below. Residual: a store whose catalogue is
             // PUBLIC but whose artifacts must stay private needs a restrictive ACL on its
             // modules-repository node (operational prerequisite).
             if (!callerCanAccessRepository(session, siteName)) {
@@ -321,7 +323,7 @@ public class MavenProxy extends HttpServlet {
      * body was read to the end. The artefact goes through a temporary file, within the transfer
      * limits, because the response cannot be taken back once its first byte is sent.
      */
-    private boolean relayChecked(CloseableHttpResponse httpResponse, HttpServletResponse response, long deadlineNanos,
+    boolean relayChecked(CloseableHttpResponse httpResponse, HttpServletResponse response, long deadlineNanos,
                                  String sha256, String url) throws IOException {
         if (httpResponse.getCode() != HttpServletResponse.SC_OK) {
             trySendError(response, httpResponse.getCode());
@@ -564,7 +566,6 @@ public class MavenProxy extends HttpServlet {
         return null;
     }
 
-    /** The artefact URL of a version node, or null when the node is null or its URL is not an http or https one. */
     /**
      * Send the archive that the store keeps for a version of a git-backed module, when it keeps
      * one with the SHA-256 the version states now. False when it keeps none: the caller fetches it.
@@ -584,6 +585,8 @@ public class MavenProxy extends HttpServlet {
             }
             try (InputStream in = binary.getStream()) {
                 response.setContentType("application/java-archive");
+                response.setHeader("Content-Disposition", "attachment");
+                response.setHeader("X-Content-Type-Options", "nosniff");
                 response.setContentLengthLong(binary.getSize());
                 IOUtils.copy(in, response.getOutputStream());
             } catch (IOException e) {
@@ -610,6 +613,7 @@ public class MavenProxy extends HttpServlet {
         return site.hasPermission("siteAdminForgeSettings") || site.hasPermission("jahiaForgeModerateModule");
     }
 
+    /** The artefact URL of a version node, or null when the node is null or its URL is not an http or https one. */
     private static URI artifactOf(final JCRNodeWrapper version) throws RepositoryException {
         if (version == null) {
             return null;

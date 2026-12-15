@@ -1,26 +1,3 @@
-/*
- * ==========================================================================================
- * =                            JAHIA'S ENTERPRISE DISTRIBUTION                             =
- * ==========================================================================================
- *
- *                                  http://www.jahia.com
- *
- * JAHIA'S ENTERPRISE DISTRIBUTIONS LICENSING - IMPORTANT INFORMATION
- * ==========================================================================================
- *
- *     Copyright (C) 2002-2026 Jahia Solutions Group. All rights reserved.
- *
- *     This file is part of a Jahia's Enterprise Distribution.
- *
- *     Jahia's Enterprise Distributions must be used in accordance with the terms
- *     contained in the Jahia Solutions Group Terms & Conditions as well as
- *     the Jahia Sustainable Enterprise License (JSEL).
- *
- *     For questions regarding licensing, production usage...
- *     please contact our team at sales@jahia.com or go to http://www.jahia.com/license.
- *
- * ==========================================================================================
- */
 package org.jahia.modules.forge.graphql;
 
 import java.io.IOException;
@@ -129,6 +106,16 @@ public final class GitModuleMutationExtension {
      * that cannot be read keeps the previous reading and the mutation fails with the cause.
      */
     public static Boolean refresh(String siteKey, String name, String version) {
+        // The warning leaves the callback apart, so the mutation fails with its text and not with the one of a failed refresh.
+        final String[] warning = new String[1];
+        Boolean refreshed = refreshInStore(siteKey, name, version, warning);
+        if (warning[0] != null) {
+            throw new ForgeSettingsException("The module " + name + " is refreshed. " + warning[0], null);
+        }
+        return refreshed;
+    }
+
+    private static Boolean refreshInStore(String siteKey, String name, String version, String[] warningOut) {
         return ForgeSiteAccess.executeAsSystemForSite(siteKey, PERMISSION_UPLOAD, "Git module refresh failed for site ", session -> {
             JCRNodeWrapper repository = modulesRepository(session, siteKey);
             JCRNodeWrapper mount = GitModuleRegistrations.mountOf(session, repository, name);
@@ -151,17 +138,8 @@ public final class GitModuleMutationExtension {
                 throw new RepositoryException("The repository of " + name + " cannot be read: " + e.getMessage(), e);
             }
             List<ModuleArtifact> artifacts = GitModuleRegistrations.artifactsOf(siteKey, reading);
-            // A version named by the caller is validated again in full, which downloads its archive again.
-            for (ModuleArtifact artifact : artifacts) {
-                if (artifact.getVersion().equals(version)) {
-                    validationService().request(artifact, username);
-                }
-            }
-            String warning = ValidationService.notValidatedWarning(validationService().requestMissing(artifacts, username));
+            warningOut[0] = ValidationService.notValidatedWarning(validationService().requestAfterRefresh(artifacts, version, username));
             CacheHelper.flushOutputCachesForPath(SITES_PATH + siteKey, true);
-            if (warning != null) {
-                throw new RepositoryException("The module " + name + " is refreshed. " + warning);
-            }
             return Boolean.TRUE;
         });
     }
@@ -194,9 +172,9 @@ public final class GitModuleMutationExtension {
         return new GqlGitModule(name,
                 mount.getProperty(GitStoreProviderFactory.P_GIT_URL).getString(),
                 GitModuleRegistrations.registeredBy(mount),
-                repositoryPath + "/" + name, status)
-                .in(mount.hasProperty(GitStoreProviderFactory.P_COMPANY) ? mount.getProperty(GitStoreProviderFactory.P_COMPANY).getString() : null,
-                        mount.hasProperty(GitStoreProviderFactory.P_COMPANY_GROUP) ? mount.getProperty(GitStoreProviderFactory.P_COMPANY_GROUP).getString() : null);
+                repositoryPath + "/" + name, status,
+                mount.hasProperty(GitStoreProviderFactory.P_COMPANY) ? mount.getProperty(GitStoreProviderFactory.P_COMPANY).getString() : null,
+                mount.hasProperty(GitStoreProviderFactory.P_COMPANY_GROUP) ? mount.getProperty(GitStoreProviderFactory.P_COMPANY_GROUP).getString() : null);
     }
 
     private static GitStoreSettings settings() {

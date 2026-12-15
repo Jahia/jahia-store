@@ -1,26 +1,3 @@
-/*
- * ==========================================================================================
- * =                            JAHIA'S ENTERPRISE DISTRIBUTION                             =
- * ==========================================================================================
- *
- *                                  http://www.jahia.com
- *
- * JAHIA'S ENTERPRISE DISTRIBUTIONS LICENSING - IMPORTANT INFORMATION
- * ==========================================================================================
- *
- *     Copyright (C) 2002-2026 Jahia Solutions Group. All rights reserved.
- *
- *     This file is part of a Jahia's Enterprise Distribution.
- *
- *     Jahia's Enterprise Distributions must be used in accordance with the terms
- *     contained in the Jahia Solutions Group Terms & Conditions as well as
- *     the Jahia Sustainable Enterprise License (JSEL).
- *
- *     For questions regarding licensing, production usage...
- *     please contact our team at sales@jahia.com or go to http://www.jahia.com/license.
- *
- * ==========================================================================================
- */
 package org.jahia.modules.forge.graphql;
 
 import graphql.annotations.annotationTypes.GraphQLDescription;
@@ -38,15 +15,8 @@ public class GqlGitModule {
     private final String path;
     private final String mountStatus;
 
-    private String company;
-    private String companyGroup;
-
-    /** The company whose folder holds the data of the module, and the group it was registered for. */
-    public GqlGitModule in(String companyId, String group) {
-        this.company = companyId;
-        this.companyGroup = group;
-        return this;
-    }
+    private final String company;
+    private final String companyGroup;
 
     @GraphQLField
     @GraphQLDescription("The id of the company whose folder holds the data of the module; none for the folder of the store")
@@ -60,12 +30,19 @@ public class GqlGitModule {
         return companyGroup;
     }
 
-    public GqlGitModule(String name, String gitUrl, String registeredBy, String path, String mountStatus) {
+    /**
+     * @param company      the company whose folder holds the data of the module, or null
+     * @param companyGroup the group of the company the module was registered for, or null
+     */
+    public GqlGitModule(String name, String gitUrl, String registeredBy, String path, String mountStatus, String company,
+                        String companyGroup) {
         this.name = name;
         this.gitUrl = gitUrl;
         this.registeredBy = registeredBy;
         this.path = path;
         this.mountStatus = mountStatus;
+        this.company = company;
+        this.companyGroup = companyGroup;
     }
 
     @GraphQLField

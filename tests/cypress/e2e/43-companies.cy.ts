@@ -1,7 +1,7 @@
 import {DocumentNode} from 'graphql';
 import gql from 'graphql-tag';
 import {addUserToGroup, createGroup, createSite, createUser, deleteSite, deleteUser, getNodeByPath, grantRoles, publishAndWaitJobEnding, setNodeProperty} from '@jahia/cypress';
-import {GitModule, GitRepositoryInJahia, gitModulesOf, storeBranchSetting, storeFiles, unregisterGitModule} from '../support/gitStore';
+import {GitModule, GitRepositoryInJahia, gitModulesOf, publishArtefact, storeBranchSetting, storeFiles, unregisterGitModule} from '../support/gitStore';
 import {MyModulesPage} from '../page-object/MyModulesPage';
 import {ModulePage} from '../page-object/ModulePage';
 import {ValidationDashboardPage} from '../page-object/ValidationDashboardPage';
@@ -74,9 +74,11 @@ describe('The companies of a store', () => {
         description: 'A module of a company.',
         versions: [{number: '1.0.0', artifact: 'https://downloads.example.com/cy-company-module-1.0.0.jar', date: '2026-01-15', notes: 'First release.'}]
     };
+    const companyArchive = 'cy company artefact\n';
+    const companyArchiveSha256 = '4f8fae82caf8f8fa076c75623a0461539c981b4c918a0b890ebdf02498807ab8';
 
     /** A module of a repository the company reads from, which states a group id the company does not allow. */
-    const foreignGitModule: GitModule = {...gitModule, name: 'cy-foreign-module', groupId: 'com.elsewhere.modules', title: 'Cypress Foreign Module'};
+    const foreignGitModule: GitModule = {...gitModule, versions: [...gitModule.versions], name: 'cy-foreign-module', groupId: 'com.elsewhere.modules', title: 'Cypress Foreign Module'};
     const foreignRepository = new GitRepositoryInJahia(siteKey, 'cy-foreign-module');
 
     /** A module of the member with one version, as an upload leaves it, with the group id given. */
@@ -135,6 +137,9 @@ describe('The companies of a store', () => {
         uploadedModule('allowed-module', 'org.cypress.company.modules');
         uploadedModule('foreign-module', 'com.elsewhere.modules');
         publishAndWaitJobEnding(`/sites/${siteKey}`, ['en']);
+        // A second version states the SHA-256 of an archive this Jahia serves, so the store checks and keeps it.
+        const hosted = publishArtefact(siteKey, 'cy-company-module-1.1.0.jar', companyArchive);
+        gitModule.versions.unshift({number: '1.1.0', artifact: hosted, sha256: companyArchiveSha256, date: '2026-02-15', notes: 'Second release.'});
         repository.publish(storeFiles(gitModule));
         foreignRepository.publish(storeFiles(foreignGitModule));
     });
@@ -212,6 +217,26 @@ describe('The companies of a store', () => {
             });
     });
 
+    it('a company that states an invalid value is refused with the reason', () => {
+        cy.login();
+        const save = gql`mutation ($siteKey: String!, $id: String, $name: String!, $groupIds: [String], $groups: [String]) {
+            forge { saveCompany(siteKey: $siteKey, id: $id, name: $name, groupIds: $groupIds, groups: $groups, gitUrlPrefixes: []) { id } }
+        }`;
+        const cases: {variables: Record<string, unknown>; message: string}[] = [
+            {variables: {name: 'Cypress Company', groupIds: ['org.other'], groups: []}, message: 'A company is already named Cypress Company'},
+            {variables: {name: 'Another Company', groupIds: ['org..x'], groups: []}, message: 'org..x'},
+            {variables: {name: 'Another Company', groupIds: ['org.other'], groups: ['cy-no-such-group']}, message: 'No such group: cy-no-such-group'},
+            {variables: {name: ' ', groupIds: ['org.other'], groups: []}, message: 'name'}
+        ];
+        for (const {variables, message} of cases) {
+            cy.apollo({mutation: save, variables: {siteKey, ...variables}, errorPolicy: 'all'}).then(result => {
+                expect(result.errors?.[0]?.message, JSON.stringify(variables)).to.contain(message);
+            });
+        }
+
+        cy.apollo({query: companiesQuery, variables: {siteKey}, fetchPolicy: 'no-cache'}).its('data.forge.companies').should('have.length', 1);
+    });
+
     it('the group ids of a company do not bind an uploaded module', () => {
         const asMember = () => cy.apolloClient(member, {log: false, setCurrentApolloClient: false});
         for (const moduleName of ['allowed-module', 'foreign-module']) {
@@ -255,6 +280,11 @@ describe('The companies of a store', () => {
         }
 
         getNodeByPath(`/sites/${siteKey}/contents/validations/${gitModule.name}`, [], 'en', [], 'EDIT', {errorPolicy: 'all', fetchPolicy: 'no-cache'})
+            .its('data.jcr.nodeByPath').should('not.exist');
+        // The archive the store checked for 1.1.0 is kept there too.
+        getNodeByPath(`/sites/${siteKey}/companies/cypress-company/modules/${gitModule.groupId}.${gitModule.name}/1.1.0`, ['sha256'], 'en', [], 'EDIT', {fetchPolicy: 'no-cache'})
+            .its('data.jcr.nodeByPath.properties.0.value').should('eq', companyArchiveSha256);
+        getNodeByPath(`/sites/${siteKey}/contents/git-store-data/${gitModule.groupId}.${gitModule.name}/1.1.0`, [], 'en', [], 'EDIT', {errorPolicy: 'all', fetchPolicy: 'no-cache'})
             .its('data.jcr.nodeByPath').should('not.exist');
         // The owner still reads the validation of the version on the page of the module: the
         // version states no SHA-256, so the integrity step rejects it.
@@ -307,6 +337,35 @@ describe('The companies of a store', () => {
             expect(call.response.body.error, 'the action answers no error').to.be.undefined;
             expect(call.response.body.module).to.eq(gitModule.name);
         });
+    });
+
+    it('the role of a company writes nothing in its folder: the rules, the records and the archives are the store\'s', () => {
+        const folder = `/sites/${siteKey}/companies/cypress-company`;
+        const record = `${folder}/modules/${gitModule.groupId}.${gitModule.name}/validations/1.0.0`;
+        cy.login();
+        cy.apollo({
+            query: gql`query { jcr { nodeByPath(path: "/roles/store-module-manager") { property(name: "j:permissionNames") { values } } } }`,
+            fetchPolicy: 'no-cache'
+        }).its('data.jcr.nodeByPath.property.values').should(values => {
+            expect((values as unknown as string[]).filter(name => name.startsWith('jcr:write'))).to.deep.eq([]);
+        });
+        // A member approves no version and changes no rule of the company by a write of the JCR.
+        cy.login(member.username, member.password);
+        cy.apolloClient(member);
+        const write = gql`mutation ($path: String!, $name: String!, $value: String!) {
+            jcr { mutateNode(pathOrId: $path) { mutateProperty(name: $name) { setValue(value: $value) } } }
+        }`;
+        for (const variables of [{path: record, name: 'status', value: 'approved'}, {path: folder, name: 'companyName', value: 'Taken over'}]) {
+            cy.apollo({mutation: write, variables, errorPolicy: 'all'}).then(result => {
+                expect(result.errors, `the write of ${variables.name}`).to.not.be.undefined;
+            });
+        }
+
+        cy.login();
+        cy.apolloClient();
+        validationOf(siteKey, gitModule.name, '1.0.0').its('status').should('eq', 'rejected');
+        cy.apollo({query: companiesQuery, variables: {siteKey}, fetchPolicy: 'no-cache'})
+            .its('data.forge.companies.0.name').should('eq', 'Cypress Company');
     });
 
     it('the refresh of a version is an action on the node of the version', () => {

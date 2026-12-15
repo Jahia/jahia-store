@@ -19,6 +19,14 @@
   definition. An administrator edits, translates, reorders or adds a status in jContent, with no release. The
   status field of a module offers the statuses of its store, labeled by their titles.
 - **Community (reviewed) status.** A module can take the status `community-reviewed`.
+- **Modules read from a git repository.** A developer registers the repository of a module, and the store
+  serves the module from its `store.json` and its Markdown files, with no upload
+  ([docs/git-backed-modules.md](docs/git-backed-modules.md)). The store validates each version before the
+  public sees it, keeps the archive it checked and serves that archive ([docs/validation.md](docs/validation.md)).
+- **Companies.** An administrator of the store settings names the companies of a store, with the group ids and
+  the git addresses each one allows. A member registers and manages the git modules of their company with the
+  role `store-module-manager`, and the store alone writes the data it keeps for them
+  ([docs/companies.md](docs/companies.md)).
 
 ### Changed
 

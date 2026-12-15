@@ -58,10 +58,11 @@ class VersionNumbersTest {
     @Test
     @DisplayName("a segment longer than any number type still orders, and does not fail")
     void newestFirstWithAVeryLongSegment() {
-        List<String> versions = new ArrayList<>(Arrays.asList("1.0.0", "99999999999999999999999.0", "2.0.0"));
+        List<String> versions = new ArrayList<>(Arrays.asList("9.0.0", "100000000000000000000.0", "2.0.0"));
 
         versions.sort(VersionNumbers.newestFirst());
 
-        assertThat(versions).containsExactly("99999999999999999999999.0", "2.0.0", "1.0.0");
+        // The order of text puts 9 before 1: only the order of numbers puts the long segment first.
+        assertThat(versions).containsExactly("100000000000000000000.0", "9.0.0", "2.0.0");
     }
 }

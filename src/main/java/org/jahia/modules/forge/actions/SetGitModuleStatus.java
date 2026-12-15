@@ -40,8 +40,6 @@ public class SetGitModuleStatus extends Action {
     static final String PARAM_STATUS = "status";
     /** The module statuses of a store, as jahia-store defines them for the status of a module. */
     static final String STATUSES_PATH = "contents/module-statuses";
-    private static final String ERR_NOT_GIT = "forge.gitModule.error.not.git";
-    private static final String ERR_NOT_OWNER = "forge.gitModule.error.not.owner";
     private static final String ERR_STATUS = "forge.gitModule.error.status";
 
     @Activate
@@ -57,17 +55,17 @@ public class SetGitModuleStatus extends Action {
                                   JCRSessionWrapper session, Map<String, List<String>> parameters, URLResolver urlResolver)
             throws Exception {
         final JCRNodeWrapper module = resource.getNode();
-        if (!module.isNodeType("jnt:forgeModule") || module.getProvider().isDefault()) {
-            return GitModuleActions.error(session, ERR_NOT_GIT);
+        if (!GitModuleActions.isGitModule(module)) {
+            return GitModuleActions.error(session, GitModuleActions.ERR_NOT_GIT);
         }
         final GitStoreDataSource dataSource;
         try {
             dataSource = RefreshGitModule.managedDataSource(renderContext, session, module);
         } catch (RefreshGitModule.NotOwnerException e) {
-            return GitModuleActions.error(session, ERR_NOT_OWNER);
+            return GitModuleActions.error(session, GitModuleActions.ERR_NOT_OWNER);
         }
         if (dataSource == null) {
-            return GitModuleActions.error(session, ERR_NOT_GIT);
+            return GitModuleActions.error(session, GitModuleActions.ERR_NOT_GIT);
         }
         final String status = StringUtils.trimToEmpty(getParameter(parameters, PARAM_STATUS));
         final String sitePath = renderContext.getSite().getPath();

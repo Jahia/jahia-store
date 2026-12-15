@@ -1,32 +1,10 @@
-/*
- * ==========================================================================================
- * =                            JAHIA'S ENTERPRISE DISTRIBUTION                             =
- * ==========================================================================================
- *
- *                                  http://www.jahia.com
- *
- * JAHIA'S ENTERPRISE DISTRIBUTIONS LICENSING - IMPORTANT INFORMATION
- * ==========================================================================================
- *
- *     Copyright (C) 2002-2026 Jahia Solutions Group. All rights reserved.
- *
- *     This file is part of a Jahia's Enterprise Distribution.
- *
- *     Jahia's Enterprise Distributions must be used in accordance with the terms
- *     contained in the Jahia Solutions Group Terms & Conditions as well as
- *     the Jahia Sustainable Enterprise License (JSEL).
- *
- *     For questions regarding licensing, production usage...
- *     please contact our team at sales@jahia.com or go to http://www.jahia.com/license.
- *
- * ==========================================================================================
- */
 package org.jahia.modules.forge.validation;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
 import java.util.List;
+import java.util.Objects;
 
 /** The validation of one version as the store keeps it: its status and one check per validator. Immutable. */
 public final class ValidationRecord {
@@ -53,7 +31,7 @@ public final class ValidationRecord {
             this.comments = comments == null ? Collections.emptyList() : Collections.unmodifiableList(new ArrayList<>(comments));
             this.prompt = prompt;
             this.updatedBy = updatedBy;
-            this.updatedAt = updatedAt;
+            this.updatedAt = copy(updatedAt);
         }
 
         public String getKey() {
@@ -92,7 +70,7 @@ public final class ValidationRecord {
         }
 
         public Date getUpdatedAt() {
-            return updatedAt;
+            return copy(updatedAt);
         }
     }
 
@@ -117,10 +95,10 @@ public final class ValidationRecord {
         this.siteKey = siteKey;
         this.moduleName = moduleName;
         this.version = version;
-        this.status = status;
+        this.status = Objects.requireNonNull(status, "status");
         this.artifactUrl = artifactUrl;
         this.requestedBy = requestedBy;
-        this.requestedAt = requestedAt;
+        this.requestedAt = copy(requestedAt);
         this.reason = reason;
         this.checks = checks == null ? Collections.emptyList() : Collections.unmodifiableList(new ArrayList<>(checks));
     }
@@ -160,10 +138,10 @@ public final class ValidationRecord {
     }
 
     public Date getRequestedAt() {
-        return requestedAt;
+        return copy(requestedAt);
     }
 
-    /** The reason an administrator gave when invalidating the version, or null. */
+    /** Why the version was invalidated, or null: the reason of an administrator, or the rule of the store that rejects it. */
     public String getReason() {
         return reason;
     }
@@ -172,12 +150,7 @@ public final class ValidationRecord {
         return checks;
     }
 
-    public Check check(String key) {
-        for (Check check : checks) {
-            if (check.getKey().equals(key)) {
-                return check;
-            }
-        }
-        return null;
+    private static Date copy(Date date) {
+        return date == null ? null : new Date(date.getTime());
     }
 }

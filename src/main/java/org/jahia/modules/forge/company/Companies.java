@@ -1,5 +1,6 @@
 package org.jahia.modules.forge.company;
 
+import org.jahia.modules.forge.security.StoreFolders;
 import org.jahia.modules.forge.git.JcrStoreCopyStorage;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -42,10 +43,10 @@ public final class Companies {
     static final String P_GIT_URL_PREFIXES = "gitUrlPrefixes";
     /**
      * The role a group of a company holds on the node of the company and on its folder: its
-     * members read and write the data of the modules, and hold {@link #PERMISSION_MANAGE}.
+     * members read the data of the modules and hold {@link #PERMISSION_MANAGE}, and write nothing
+     * there themselves: the store writes for them, in the actions that check that permission.
      */
     public static final String ROLE = "store-module-manager";
-    static final String FOLDER_ROLE = ROLE;
     /** The permission to register a git repository for a company, and to refresh its modules. */
     public static final String PERMISSION_MANAGE = "jahiaForgeManageGitModule";
     static final String MODULES_FOLDER_TYPE = "jnt:forgeGitCopyFolder";
@@ -129,7 +130,7 @@ public final class Companies {
         }
 
         JCRNodeWrapper site = session.getNode(sitePath(siteKey));
-        JCRNodeWrapper folder = site.hasNode(FOLDER) ? site.getNode(FOLDER) : site.addNode(FOLDER, FOLDER_TYPE);
+        JCRNodeWrapper folder = StoreFolders.lock(site.hasNode(FOLDER) ? site.getNode(FOLDER) : site.addNode(FOLDER, FOLDER_TYPE));
         JCRNodeWrapper node;
         if (StringUtils.isBlank(id)) {
             for (JCRNodeWrapper other : folder.getNodes()) {
@@ -144,28 +145,34 @@ public final class Companies {
             }
             node = folder.getNode(id);
         }
+        write(node, title, cleanGroupIds, cleanGroups, cleanPrefixes);
+        session.save();
+        return read(node);
+    }
+
+    /** Write a company on its node, with its folder of modules and the role of its groups on both. */
+    private static void write(JCRNodeWrapper node, String name, List<String> groupIds, List<String> groups, List<String> gitUrlPrefixes)
+            throws RepositoryException {
         Set<String> before = new HashSet<>(values(node, P_GROUPS));
-        node.setProperty(P_NAME, title);
-        node.setProperty(P_GROUP_IDS, cleanGroupIds.toArray(new String[0]));
-        node.setProperty(P_GROUPS, cleanGroups.toArray(new String[0]));
-        node.setProperty(P_GIT_URL_PREFIXES, cleanPrefixes.toArray(new String[0]));
+        node.setProperty(P_NAME, name);
+        node.setProperty(P_GROUP_IDS, groupIds.toArray(new String[0]));
+        node.setProperty(P_GROUPS, groups.toArray(new String[0]));
+        node.setProperty(P_GIT_URL_PREFIXES, gitUrlPrefixes.toArray(new String[0]));
         JCRNodeWrapper modules = node.hasNode(JcrStoreCopyStorage.COMPANY_FOLDER) ? node.getNode(JcrStoreCopyStorage.COMPANY_FOLDER)
                 : node.addNode(JcrStoreCopyStorage.COMPANY_FOLDER, MODULES_FOLDER_TYPE);
         for (String group : before) {
-            if (!cleanGroups.contains(group)) {
+            if (!groups.contains(group)) {
                 node.revokeRolesForPrincipal(GROUP_PREFIX + group);
                 modules.revokeRolesForPrincipal(GROUP_PREFIX + group);
             }
         }
-        for (String group : cleanGroups) {
+        for (String group : groups) {
             // The role replaces whatever the group held here before, such as the roles of an earlier version.
             node.revokeRolesForPrincipal(GROUP_PREFIX + group);
             modules.revokeRolesForPrincipal(GROUP_PREFIX + group);
             node.grantRoles(GROUP_PREFIX + group, Collections.singleton(ROLE));
-            modules.grantRoles(GROUP_PREFIX + group, Collections.singleton(FOLDER_ROLE));
+            modules.grantRoles(GROUP_PREFIX + group, Collections.singleton(ROLE));
         }
-        session.save();
-        return read(node);
     }
 
     /**
@@ -179,27 +186,9 @@ public final class Companies {
                 return null;
             }
             JCRNodeWrapper site = live.getNode(sitePath(siteKey));
-            JCRNodeWrapper folder = site.hasNode(FOLDER) ? site.getNode(FOLDER) : site.addNode(FOLDER, FOLDER_TYPE);
+            JCRNodeWrapper folder = StoreFolders.lock(site.hasNode(FOLDER) ? site.getNode(FOLDER) : site.addNode(FOLDER, FOLDER_TYPE));
             JCRNodeWrapper node = folder.hasNode(company.getId()) ? folder.getNode(company.getId()) : folder.addNode(company.getId(), TYPE);
-            Set<String> before = new HashSet<>(values(node, P_GROUPS));
-            node.setProperty(P_NAME, company.getName());
-            node.setProperty(P_GROUP_IDS, company.getGroupIds().toArray(new String[0]));
-            node.setProperty(P_GROUPS, company.getGroups().toArray(new String[0]));
-            node.setProperty(P_GIT_URL_PREFIXES, company.getGitUrlPrefixes().toArray(new String[0]));
-            JCRNodeWrapper modules = node.hasNode(JcrStoreCopyStorage.COMPANY_FOLDER) ? node.getNode(JcrStoreCopyStorage.COMPANY_FOLDER)
-                    : node.addNode(JcrStoreCopyStorage.COMPANY_FOLDER, MODULES_FOLDER_TYPE);
-            for (String group : before) {
-                if (!company.getGroups().contains(group)) {
-                    node.revokeRolesForPrincipal(GROUP_PREFIX + group);
-                    modules.revokeRolesForPrincipal(GROUP_PREFIX + group);
-                }
-            }
-            for (String group : company.getGroups()) {
-                node.revokeRolesForPrincipal(GROUP_PREFIX + group);
-                modules.revokeRolesForPrincipal(GROUP_PREFIX + group);
-                node.grantRoles(GROUP_PREFIX + group, Collections.singleton(ROLE));
-                modules.grantRoles(GROUP_PREFIX + group, Collections.singleton(FOLDER_ROLE));
-            }
+            write(node, company.getName(), company.getGroupIds(), company.getGroups(), company.getGitUrlPrefixes());
             live.save();
             return null;
         });
@@ -458,10 +447,7 @@ public final class Companies {
         if (companies.isEmpty() || username == null) {
             return null;
         }
-        JCRUserNode user = JahiaUserManagerService.getInstance().lookupUser(username, siteKey);
-        if (user == null) {
-            user = JahiaUserManagerService.getInstance().lookupUser(username);
-        }
+        JCRUserNode user = userOf(siteKey, username);
         if (user == null) {
             return Collections.emptyList();
         }
