@@ -51,9 +51,18 @@ export class DashboardRecord {
         return cy.get(`[data-validation-record="${this.moduleName}/${this.version}"]`, {timeout: 20000});
     }
 
-    /** What the page shows under the table for the version: the comments of its checks and the prompts to answer. */
+    /**
+     * What the page shows under the table for the version, once the assistant checks of its
+     * module are open: the comments of its checks and the prompts to answer.
+     */
     private details(): Cypress.Chainable<JQuery> {
-        return cy.get(`[data-validation-details="${this.moduleName}/${this.version}"]`, {timeout: 20000});
+        const details = `[data-validation-details="${this.moduleName}/${this.version}"]`;
+        cy.get(`[data-validation-module="${this.moduleName}"]`, {timeout: 20000}).then($module => {
+            if ($module.find(details).length === 0) {
+                cy.wrap($module).find(`[data-validation-assistant="${this.moduleName}"]`).click();
+            }
+        });
+        return cy.get(details, {timeout: 20000});
     }
 
     /** The table of the module, once its controls answer. */
