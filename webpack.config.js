@@ -56,7 +56,9 @@ module.exports = (env, argv) => {
                     sideEffects: true,
                     use: [
                         'style-loader',
-                        {loader: 'css-loader', options: {modules: {mode: 'local'}}},
+                        // css-loader 7 defaults to named exports and camel-cased names; the
+                        // components read `import styles from` with snake_case class names.
+                        {loader: 'css-loader', options: {modules: {mode: 'local', namedExport: false, exportLocalsConvention: 'as-is'}}},
                         'sass-loader'
                     ]
                 },
