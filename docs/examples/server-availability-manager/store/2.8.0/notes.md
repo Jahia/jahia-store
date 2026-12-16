@@ -1,0 +1,4 @@
+- A wiring-issue probe, a SNAPSHOT-in-production probe, and node cache load metrics.
+- The health status reports only the highest status across probes, and takes an `includes` parameter.
+- A database check in the file datastore probe.
+- The JahiaErrors probe priority is lowered to DEBUG, and the always-green datastore status is fixed.

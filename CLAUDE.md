@@ -18,7 +18,8 @@
 - **Write features with a Java side = Jahia Action, not GraphQL.** `/modules/graphql`
   is permission-gated (ordinary users denied). See `actions/CreateEntryFromJar.java`
   (module-JAR upload: Maven deploy + node creation, runs in the posting workspace).
-  There is only one Action class (`CreateEntryFromJar`); publishing is done through
+  The git-backed modules have their own actions (`RegisterGitModule`, `RefreshGitModule`,
+  `UnregisterGitModule`, `SetGitModuleStatus`); publishing is done through
   the GraphQL/JCR publication path and the storefront UI, not a dedicated action.
 - **Action `.do` POSTs need CSRF via XMLHttpRequest** (CSRFGuard patches XHR, not
   `fetch`, not plain `<form>` posts). The `jahia-store-template` client already does this.

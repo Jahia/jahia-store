@@ -1,0 +1,2 @@
+- Added a message node that explains the state of a probe.
+- Improved the ModuleState probe.

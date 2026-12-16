@@ -54,4 +54,47 @@ public class ForgeQuery {
             @GraphQLName("type") @GraphQLNonNull final PrincipalType type) {
         return ManageRolesQueryExtension.searchForgePrincipals(siteKey, searchTerm, type);
     }
+
+    @GraphQLField
+    @GraphQLName("companies")
+    @GraphQLDescription("The companies of a store. For an administrator of the store settings.")
+    public List<GqlCompany> companies(
+            @GraphQLName("siteKey") @GraphQLNonNull final String siteKey) {
+        return CompanyExtension.list(siteKey);
+    }
+
+    @GraphQLField
+    @GraphQLName("myCompanyGroups")
+    @GraphQLDescription("The groups of the caller that a company of the store names: what the caller registers a git-backed module for")
+    public List<GqlCompanyGroup> myCompanyGroups(
+            @GraphQLName("siteKey") @GraphQLNonNull final String siteKey) {
+        return CompanyExtension.mine(siteKey);
+    }
+
+    @GraphQLField
+    @GraphQLName("gitModules")
+    @GraphQLDescription("The git-backed modules registered on a site")
+    public List<GqlGitModule> gitModules(
+            @GraphQLName("siteKey") @GraphQLNonNull final String siteKey) {
+        return GitModuleMutationExtension.list(siteKey);
+    }
+
+    @GraphQLField
+    @GraphQLName("validation")
+    @GraphQLDescription("The validation of a version of a module, or null when it was never validated; for the owner of the module or a store administrator")
+    public GqlValidation validation(
+            @GraphQLName("siteKey") @GraphQLNonNull final String siteKey,
+            @GraphQLName("moduleName") @GraphQLNonNull final String moduleName,
+            @GraphQLName("version") @GraphQLNonNull final String version) {
+        return ValidationExtension.validation(siteKey, moduleName, version);
+    }
+
+    @GraphQLField
+    @GraphQLName("validations")
+    @GraphQLDescription("The validations of the versions of a site, the newest request first, for a store administrator")
+    public List<GqlValidation> validations(
+            @GraphQLName("siteKey") @GraphQLNonNull final String siteKey,
+            @GraphQLName("status") @GraphQLDescription("pending, approved, review or rejected; every status when absent") final String status) {
+        return ValidationExtension.validations(siteKey, status);
+    }
 }

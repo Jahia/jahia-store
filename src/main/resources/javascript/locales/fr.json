@@ -110,5 +110,45 @@
       "granted": "Rôle attribué.",
       "revoked": "Rôle révoqué."
     }
+  },
+  "companies": {
+    "menu_entry": "Sociétés",
+    "title": "Sociétés",
+    "intro": "Une société définit qui peut apporter des modules au store, et depuis où. Dès que le store a une société, un utilisateur qui ne gère pas le store n'apporte que les group ids et les dépôts git des sociétés auxquelles il appartient.",
+    "add": "Ajouter une société",
+    "edit": "Modifier {{name}}",
+    "update": "Modifier",
+    "addValue": "Ajouter",
+    "remove": "Retirer",
+    "saved": "La société {{name}} est enregistrée.",
+    "deleted": "La société {{name}} est supprimée.",
+    "actions": "Actions",
+    "notDeleted": "Le store n'a pas de société {{name}} : rien n'est supprimé.",
+    "name": {
+      "label": "Nom"
+    },
+    "groupIds": {
+      "label": "Group ids",
+      "helper": "Les group ids Maven dont un membre peut enregistrer des modules git. Un group id autorise aussi ceux qu'il contient. Les versions d'un module git qui déclare un autre group id sont invalidées."
+    },
+    "groups": {
+      "label": "Groupes",
+      "helper": "Les groupes Jahia dont les membres appartiennent à la société. Chaque groupe reçoit le rôle « module manager » sur la société : ses membres enregistrent des dépôts git pour elle et actualisent ses modules.",
+      "placeholder": "Rechercher un groupe Jahia",
+      "search": "Rechercher",
+      "none": "Aucun groupe trouvé."
+    },
+    "gitUrlPrefixes": {
+      "label": "Préfixes d'URL git",
+      "helper": "D'où un membre peut lire des dépôts git, par exemple https://github.com/Jahia."
+    },
+    "delete": {
+      "label": "Supprimer",
+      "confirm": "Supprimer la société {{name}} ?"
+    },
+    "empty": {
+      "title": "Aucune société",
+      "message": "Sans société, le store ne fixe aucune règle sur les group ids ni sur les dépôts git."
+    }
   }
 }

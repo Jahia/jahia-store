@@ -28,10 +28,19 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.net.URI;
+import java.net.URISyntaxException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.DigestInputStream;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.concurrent.TimeUnit;
+import org.apache.commons.codec.binary.Hex;
 import org.apache.commons.lang.StringUtils;
 import org.apache.jackrabbit.core.fs.FileSystem;
 import org.apache.xerces.impl.dv.util.Base64;
+import org.jahia.services.sites.JahiaSitesService;
+import org.jahia.modules.forge.validation.ModuleArtifact;
 import org.jahia.data.templates.ModuleReleaseInfo;
 import org.jahia.modules.forge.actions.ActionSecurityUtils;
 import org.jahia.modules.forge.settings.ForgeSettings;
@@ -42,6 +51,10 @@ import org.jahia.services.content.JCRNodeWrapper;
 import org.jahia.services.content.JCRSessionFactory;
 import org.jahia.services.content.JCRSessionWrapper;
 
+import javax.jcr.Binary;
+import org.apache.commons.io.IOUtils;
+import org.jahia.services.content.JCRTemplate;
+import org.jahia.modules.forge.git.JcrArtefactStorage;
 import javax.jcr.RepositoryException;
 import javax.jcr.query.Query;
 import javax.servlet.Servlet;
@@ -64,6 +77,8 @@ import org.springframework.web.util.UriComponentsBuilder;
 /**
  * HTTP servlet exposed on /modules/mavenproxy/{siteName}/** that streams artifacts from the
  * site's configured Maven repository, forwarding credentials from the site's forgeSettings.
+ * A version of a git-backed module has its own branch: the archive the store kept, else the
+ * declared URL checked against its SHA-256 (docs/git-backed-modules.md, Downloads).
  */
 @Component(service = { HttpServlet.class, Servlet.class }, property = { "alias=/mavenproxy" })
 public class MavenProxy extends HttpServlet {
@@ -161,8 +176,8 @@ public class MavenProxy extends HttpServlet {
             // (A blanket "no anonymous" rule used to sit in front of this; it broke downloads on
             // public stores and was redundant with this gate, so it was removed.) The proxy
             // intentionally serves raw Maven coordinates (not only catalogued modules), so the
-            // gate is repository-level, not an allow-list of catalogued artifacts; the only
-            // artifact-level rule is the deny of catalogued DRAFTS below. Residual: a store whose catalogue is
+            // gate is repository-level, not an allow-list of catalogued artifacts; the artifact-level
+            // rules are the deny of catalogued DRAFTS and the branch of a git-backed version, both below. Residual: a store whose catalogue is
             // PUBLIC but whose artifacts must stay private needs a restrictive ACL on its
             // modules-repository node (operational prerequisite).
             if (!callerCanAccessRepository(session, siteName)) {
@@ -180,6 +195,26 @@ public class MavenProxy extends HttpServlet {
                 LOGGER.debug("MavenProxy: refused an artifact of a draft store module on site '{}'",
                         ActionSecurityUtils.sanitizeForLog(siteName));
                 trySendError(response, HttpServletResponse.SC_NOT_FOUND);
+                return;
+            }
+
+            // A git-backed module declares the artefact URL of each version on its version node
+            // (docs/git-backed-modules.md), and the store holds no Maven repository for it.
+            final JCRNodeWrapper declaredVersion = declaredVersion(session, siteName, path);
+            final URI declared = artifactOf(declaredVersion);
+            if (declared != null) {
+                // A version that is not public, such as a disabled or a rejected one, answers 404 like
+                // a draft, unless the caller manages the store or registered the module. A version
+                // that states no SHA-256 is never relayed: the store would serve what any host answers.
+                if (!servedTo(session, siteName, declaredVersion) || !declaredVersion.hasProperty("sha256")) {
+                    trySendError(response, HttpServletResponse.SC_NOT_FOUND);
+                    return;
+                }
+                // The archive the store kept when it validated the version, when it has one: no call to its host.
+                if (serveKept(siteName, declaredVersion, response)) {
+                    return;
+                }
+                streamArtifact(declared, null, declared.toString(), response, declaredVersion.getProperty("sha256").getString());
                 return;
             }
 
@@ -204,7 +239,7 @@ public class MavenProxy extends HttpServlet {
                 trySendError(response, HttpServletResponse.SC_BAD_REQUEST);
                 return;
             }
-            streamArtifact(resolvedUri, releaseInfo, url, response);
+            streamArtifact(resolvedUri, releaseInfo, url, response, null);
         } catch (ConnectionRequestTimeoutException ex) {
             // Every pooled connection to the repository host is busy: answer now, rather than keep
             // this request thread waiting in the queue (SEC-1037).
@@ -221,7 +256,12 @@ public class MavenProxy extends HttpServlet {
         }
     }
 
-    private void streamArtifact(URI resolvedUri, ModuleReleaseInfo releaseInfo, String url, HttpServletResponse response) throws IOException {
+    /**
+     * @param releaseInfo the credentials of the Maven repository of the site, or null for an artefact fetched without any
+     * @param sha256      the SHA-256 the artefact must have, in hexadecimal, or null to serve it unchecked
+     */
+    private void streamArtifact(URI resolvedUri, ModuleReleaseInfo releaseInfo, String url, HttpServletResponse response,
+                                String sha256) throws IOException {
         final long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(limits.deadlineMillis);
         final CloseableHttpClient httpClient = httpClientService.getHttpClient(url);
         final HttpGet httpMethod = new HttpGet(resolvedUri);
@@ -229,11 +269,14 @@ public class MavenProxy extends HttpServlet {
         // for a pooled connection, which is 3 minutes by default (SEC-1037).
         httpMethod.setConfig(httpClientService.getRequestConfigBuilder(httpClient)
                 .setConnectionRequestTimeout(limits.leaseTimeoutMillis, TimeUnit.MILLISECONDS).build());
-        httpMethod.addHeader("Authorization", "Basic " + Base64.encode((releaseInfo.getUsername() + ":" + releaseInfo.getPassword()).getBytes()));
+        if (releaseInfo != null) {
+            httpMethod.addHeader("Authorization", "Basic " + Base64.encode((releaseInfo.getUsername() + ":" + releaseInfo.getPassword()).getBytes()));
+        }
         try (final CloseableHttpResponse httpResponse = httpClient.execute(httpMethod)) {
             boolean bodyRead = false;
             try {
-                bodyRead = relay(httpResponse, response, deadlineNanos);
+                bodyRead = sha256 == null ? relay(httpResponse, response, deadlineNanos)
+                        : relayChecked(httpResponse, response, deadlineNanos, sha256, url);
             } finally {
                 if (!bodyRead) {
                     // Closing a response whose body is not read to its end first reads the rest of
@@ -272,6 +315,50 @@ public class MavenProxy extends HttpServlet {
             LOGGER.error("MavenProxy: response entity content not readable", ex);
             trySendError(response, HttpServletResponse.SC_BAD_GATEWAY);
             return false;
+        }
+    }
+
+    /**
+     * Relays one upstream answer once its SHA-256 is the one its version states; true when its
+     * body was read to the end. The artefact goes through a temporary file, within the transfer
+     * limits, because the response cannot be taken back once its first byte is sent.
+     */
+    boolean relayChecked(CloseableHttpResponse httpResponse, HttpServletResponse response, long deadlineNanos,
+                                 String sha256, String url) throws IOException {
+        if (httpResponse.getCode() != HttpServletResponse.SC_OK) {
+            trySendError(response, httpResponse.getCode());
+            return false;
+        }
+        final HttpEntity entity = httpResponse.getEntity();
+        if (entity.getContentLength() > limits.maxBytes) {
+            throw tooLarge();
+        }
+        final MessageDigest digest;
+        try {
+            digest = MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException e) {
+            throw new IOException("SHA-256 is not available", e);
+        }
+        final Path buffered = Files.createTempFile("mavenproxy-", ".artifact");
+        try {
+            try (InputStream in = new DigestInputStream(entity.getContent(), digest); OutputStream out = Files.newOutputStream(buffered)) {
+                copyWithinLimits(in, out, deadlineNanos);
+            }
+            final String actual = Hex.encodeHexString(digest.digest());
+            if (!actual.equalsIgnoreCase(sha256)) {
+                LOGGER.warn("MavenProxy: the artefact of {} has the SHA-256 {} and its version states {}",
+                        ActionSecurityUtils.sanitizeForLog(url), actual, ActionSecurityUtils.sanitizeForLog(sha256));
+                trySendError(response, HttpServletResponse.SC_BAD_GATEWAY);
+                return true;
+            }
+            response.setHeader("Content-Disposition", "attachment");
+            response.setHeader("X-Content-Type-Options", "nosniff");
+            response.setContentType(entity.getContentType());
+            response.setContentLengthLong(Files.size(buffered));
+            Files.copy(buffered, response.getOutputStream());
+            return true;
+        } finally {
+            Files.deleteIfExists(buffered);
         }
     }
 
@@ -429,6 +516,117 @@ public class MavenProxy extends HttpServlet {
 
     private static String escape(String literal) {
         return StringUtils.replace(literal, "'", "''");
+    }
+
+    /**
+     * The artefact URL a version node of the site declares for the requested coordinates, or null
+     * when the coordinates name no such version. The URL is the one the repository of a git-backed
+     * module declares, and it is served only with an http or https scheme.
+     */
+    static URI declaredArtifact(final JCRSessionWrapper session, final String siteName, final String path)
+            throws RepositoryException {
+        return artifactOf(declaredVersion(session, siteName, path));
+    }
+
+    /**
+     * The version node of a git-backed module that the requested coordinates name, or null. The
+     * coordinates follow the proxy grammar {@code /<groupId as path>/<name>/<version>/<file>}, so
+     * the name and the version are the third- and second-to-last segments.
+     */
+    private static JCRNodeWrapper declaredVersion(final JCRSessionWrapper session, final String siteName, final String path)
+            throws RepositoryException {
+        final String[] segments = StringUtils.split(path, '/');
+        if (segments.length < 4) {
+            return null;
+        }
+        final String name = segments[segments.length - 3];
+        final String version = segments[segments.length - 2];
+        final String groupId = StringUtils.join(segments, '.', 0, segments.length - 3);
+        final String modulePath = StoreVisibility.modulesRepositoryPath(siteName) + "/" + name;
+        if (!session.nodeExists(modulePath)) {
+            return null;
+        }
+        final JCRNodeWrapper module = session.getNode(modulePath);
+        // Only a module that an external provider serves declares its artefacts. A module of the
+        // default provider may still carry a stale `url` from before 5.0.0, which the migration
+        // script drops and which must never be served.
+        if (!module.isNodeType(MODULE_TYPE) || module.getProvider().isDefault()) {
+            return null;
+        }
+        // The coordinates name the module in full: another group id is another module.
+        if (!module.hasProperty("groupId") || !groupId.equals(module.getProperty("groupId").getString())) {
+            return null;
+        }
+        for (JCRNodeWrapper child : module.getNodes()) {
+            if (child.isNodeType(VERSION_TYPE) && child.hasProperty("versionNumber")
+                    && version.equals(child.getProperty("versionNumber").getString()) && child.hasProperty("url")) {
+                return child;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Send the archive that the store keeps for a version of a git-backed module, when it keeps
+     * one with the SHA-256 the version states now. False when it keeps none: the caller fetches it.
+     */
+    private static boolean serveKept(final String siteName, final JCRNodeWrapper version, final HttpServletResponse response)
+            throws RepositoryException {
+        if (!version.hasProperty("sha256")) {
+            return false;
+        }
+        final String sha256 = version.getProperty("sha256").getString();
+        final String moduleName = version.getParent().getName();
+        final String number = version.getProperty("versionNumber").getString();
+        return JCRTemplate.getInstance().doExecuteWithSystemSession(systemSession -> {
+            Binary binary = JcrArtefactStorage.binary(systemSession, siteName, moduleName, number, sha256);
+            if (binary == null) {
+                return Boolean.FALSE;
+            }
+            try (InputStream in = binary.getStream()) {
+                response.setContentType("application/java-archive");
+                response.setHeader("Content-Disposition", "attachment");
+                response.setHeader("X-Content-Type-Options", "nosniff");
+                response.setContentLengthLong(binary.getSize());
+                IOUtils.copy(in, response.getOutputStream());
+            } catch (IOException e) {
+                throw new RepositoryException(e);
+            } finally {
+                binary.dispose();
+            }
+            return Boolean.TRUE;
+        });
+    }
+
+    /** True when the caller gets the archive of this version: it is public, or the caller registered the module or manages the store. */
+    private static boolean servedTo(final JCRSessionWrapper session, final String siteName, final JCRNodeWrapper version)
+            throws RepositoryException {
+        if (version.hasProperty("published") && version.getProperty("published").getBoolean()) {
+            return true;
+        }
+        final JCRNodeWrapper module = version.getParent();
+        final String username = session.getUser() == null ? null : session.getUser().getUsername();
+        if (username != null && module.hasProperty("jcr:createdBy") && username.equals(module.getProperty("jcr:createdBy").getString())) {
+            return true;
+        }
+        final JCRNodeWrapper site = session.getNode(JahiaSitesService.SITES_JCR_PATH + "/" + siteName);
+        return site.hasPermission("siteAdminForgeSettings") || site.hasPermission("jahiaForgeModerateModule");
+    }
+
+    /** The artefact URL of a version node, or null when the node is null or its URL is not an http or https one. */
+    private static URI artifactOf(final JCRNodeWrapper version) throws RepositoryException {
+        if (version == null) {
+            return null;
+        }
+        final String url = version.getProperty("url").getString();
+        if (ModuleArtifact.isRemoteUrl(url)) {
+            try {
+                return new URI(url);
+            } catch (URISyntaxException e) {
+                LOGGER.warn("MavenProxy: version {} of {} declares an unusable artefact URL", version.getName(), version.getParent().getName());
+            }
+        }
+        return null;
     }
 
     /** Build the upstream Maven coordinates + credentials from the site's OSGi-config settings. */

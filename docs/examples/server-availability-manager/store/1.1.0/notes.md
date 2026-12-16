@@ -1,0 +1,2 @@
+- Added a patch failure probe and a message node.
+- Improved the ModuleState probe.

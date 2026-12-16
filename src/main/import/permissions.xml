@@ -7,6 +7,7 @@
         <jahiaForge jcr:primaryType="jnt:permission">
             <jahiaForgeUploadModule jcr:primaryType="jnt:permission"/>
             <jahiaForgeModerateModule jcr:primaryType="jnt:permission"/>
+            <jahiaForgeManageGitModule jcr:primaryType="jnt:permission"/>
         </jahiaForge>
     </actions>
     <site-admin jcr:primaryType="jnt:permission">

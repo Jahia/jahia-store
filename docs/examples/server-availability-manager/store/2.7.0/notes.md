@@ -1,0 +1,2 @@
+- Breaking change: the Datastore probe is renamed FileDatastore.
+- Fixed the always-green status of that probe.

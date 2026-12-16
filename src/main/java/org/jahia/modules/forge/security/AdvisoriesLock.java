@@ -22,8 +22,9 @@ import java.util.TreeSet;
 
 /**
  * Locks store developers out of a site's security advisories folder
- * ({@code /sites/<site>/contents/security-advisories}), in the edit AND the live workspace, while they keep
- * their write access everywhere else.
+ * ({@code /sites/<site>/contents/security-advisories}) and out of the folders that hold what the store
+ * trusts ({@link StoreFolders}), in the edit AND the live workspace, while they keep their write access
+ * everywhere else.
  *
  * <p><b>Why a DENY of the role, per principal.</b> Store roles are granted on the site node, so the
  * {@code jcr:write_live} of {@code store-developer} covers the whole site. Jahia evaluates ACLs in
@@ -109,17 +110,21 @@ public class AdvisoriesLock {
         }
         SYNCING.set(Boolean.TRUE);
         try {
-            String folderPath = AdvisoriesFolder.path(siteKey);
-            Set<String> granted = new TreeSet<>();
-            for (String workspace : WORKSPACES) {
-                granted.addAll(template().doExecuteWithSystemSessionAsUser(null, workspace, null,
-                        session -> grantedPrincipals(session, folderPath)));
-            }
-            for (String workspace : WORKSPACES) {
-                template().doExecuteWithSystemSessionAsUser(null, workspace, null, session -> {
-                    apply(session, workspace, folderPath, granted);
-                    return null;
-                });
+            // The advisories, and the folders that hold what the store trusts (StoreFolders).
+            List<String> folders = new ArrayList<>(StoreFolders.paths(siteKey));
+            folders.add(0, AdvisoriesFolder.path(siteKey));
+            for (String folderPath : folders) {
+                Set<String> granted = new TreeSet<>();
+                for (String workspace : WORKSPACES) {
+                    granted.addAll(template().doExecuteWithSystemSessionAsUser(null, workspace, null,
+                            session -> grantedPrincipals(session, folderPath)));
+                }
+                for (String workspace : WORKSPACES) {
+                    template().doExecuteWithSystemSessionAsUser(null, workspace, null, session -> {
+                        apply(session, workspace, folderPath, granted);
+                        return null;
+                    });
+                }
             }
         } finally {
             SYNCING.remove();

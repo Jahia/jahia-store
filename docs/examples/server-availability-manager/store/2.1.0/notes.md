@@ -1,0 +1,4 @@
+- Added a probe for upgrade patch failures.
+- Added a message node that explains the state of a probe.
+- Fixed the access to /modules/healthcheck, and improved the ModuleState probe.
+- Updated for the GraphQL library upgrades.

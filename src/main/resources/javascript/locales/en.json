@@ -110,5 +110,45 @@
       "granted": "Role granted.",
       "revoked": "Role revoked."
     }
+  },
+  "companies": {
+    "menu_entry": "Companies",
+    "title": "Companies",
+    "intro": "A company names who may bring modules to the store, and from where. Once the store has a company, a user who does not manage the store brings only the group ids and the git repositories of the companies they belong to.",
+    "add": "Add a company",
+    "edit": "Update {{name}}",
+    "update": "Update",
+    "addValue": "Add",
+    "remove": "Remove",
+    "saved": "The company {{name}} is saved.",
+    "deleted": "The company {{name}} is removed.",
+    "actions": "Actions",
+    "notDeleted": "The store has no company {{name}}: nothing is removed.",
+    "name": {
+      "label": "Name"
+    },
+    "groupIds": {
+      "label": "Group ids",
+      "helper": "The Maven group ids a member may register git modules of. A group id also allows the ones under it. The versions of a git module that states another group id are invalidated."
+    },
+    "groups": {
+      "label": "Groups",
+      "helper": "The Jahia groups whose members belong to the company. Each group gets the role \"module manager\" on the company: its members register git repositories for it and refresh its modules.",
+      "placeholder": "Search a group of Jahia",
+      "search": "Search",
+      "none": "No group found."
+    },
+    "gitUrlPrefixes": {
+      "label": "Git URL prefixes",
+      "helper": "Where a member may read git repositories from, such as https://github.com/Jahia."
+    },
+    "delete": {
+      "label": "Delete",
+      "confirm": "Delete the company {{name}}?"
+    },
+    "empty": {
+      "title": "No company yet",
+      "message": "With no company, the store sets no rule on group ids nor on git repositories."
+    }
   }
 }

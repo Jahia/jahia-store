@@ -1,0 +1,4 @@
+- New wiring-issue probe, and a probe that alerts on errors in the Jahia logs.
+- SAM is included by default in production and development.
+- The cluster probe moves into the clustering bundle.
+- The datastore probe is renamed FileDatastoreProbe and its always-green status is fixed.

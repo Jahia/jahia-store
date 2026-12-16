@@ -2,6 +2,7 @@ import {registry} from '@jahia/ui-extender';
 import registerForgeSettings from './ForgeSettings/register';
 import registerCategorySettings from './CategorySettings/register';
 import registerManageRoles from './ManageRoles/register';
+import registerCompanies from './Companies/register';
 import i18next from 'i18next';
 
 export default function () {
@@ -24,6 +25,7 @@ export default function () {
             registerForgeSettings();
             registerCategorySettings();
             registerManageRoles();
+            registerCompanies();
             console.debug('%c jahia-store: activation completed', 'color: #463CBA');
         }
     });

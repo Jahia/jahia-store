@@ -51,6 +51,9 @@
 
 [jnt:forgeMyModulesList] > jnt:content,  jmix:list, jmix:forge, mix:title
 
+// The dashboard of the validations of a store (docs/validation.md), for its administrators.
+[jnt:forgeValidationDashboard] > jnt:content, jmix:forge, mix:title
+
 [jnt:forgePackageModule] > jnt:content
  - moduleName (string)
  - moduleVersion (string)
@@ -77,6 +80,11 @@
  + screenshots (jnt:forgeScreenshotsList) = jnt:forgeScreenshotsList autocreated hidden
  + icon (jnt:folder)
  + video (jnt:videostreaming) = jnt:videostreaming
+ // The files the description shows, which a git-backed module reads from its repository.
+ + files (jnt:folder)
+ // The tabs of the page of the module beyond the built-in ones, which a git-backed module reads
+ // from the Markdown files its store.json lists (docs/git-backed-modules.md).
+ + tabs (jnt:forgeTabs)
  + * (jnt:forgeModuleVersion)
 
 [jnt:forgePackage] > jnt:content, mix:title, jmix:editorialContent, jmix:tagged, jmix:categorized, jmix:forge, jmix:forgeElement, jmix:reviews, jmix:rating
@@ -120,6 +128,15 @@
  - url (string)
  - references (string) multiple
  - uploadDate (date) hidden
+ // The git tag of the version and the pages of the tag and of the changelog on the git host,
+ // which a git-backed module reads from its repository (docs/git-backed-modules.md).
+ - tag (string) indexed=no
+ - tagUrl (string) indexed=no
+ - changelogUrl (string) indexed=no
+ // The SHA-256 a git-backed version states for its artefact, which the Maven proxy checks.
+ - sha256 (string) indexed=no
+ // A digest of what a git-backed version states: a validation holds for this value only.
+ - fingerprint (string) hidden indexed=no
  - securityFix (boolean)
  - securitySeverity (string, choicelist[resourceBundle]) indexed=no < 'low', 'medium', 'high', 'critical'
  - securityReferences (string) multiple indexed=no < '^(JSA-[0-9]{4}-[0-9]{4}([.][0-9]+)?|CVE-[0-9]{4}-[0-9]{4,}|GHSA(-[23456789cfghjmpqrvwx]{4}){3})$'
@@ -142,6 +159,45 @@
  + * (jnt:file) = jnt:file
 
 [jnt:forgeModuleScreenshotsList] > jnt:forgeScreenshotsList
+
+// The validations of a store (docs/validation.md): <site>/contents/validations holds one folder
+// per module, which holds one record per version.
+[jnt:forgeValidationFolder] > jnt:content, jmix:droppableContent, jmix:list
+ + * (jnt:forgeValidationFolder) = jnt:forgeValidationFolder
+ + * (jnt:forgeValidation) = jnt:forgeValidation
+
+// The validation of one version of a module: its status and one check per validator.
+[jnt:forgeValidation] > jnt:content
+ - moduleName (string) indexed=no
+ - versionNumber (string) indexed=no
+ - status (string) indexed=no
+ - artifactUrl (string) indexed=no
+ - sha256 (string) indexed=no
+ - fingerprint (string) indexed=no
+ - requestedBy (string) indexed=no
+ - requestedAt (date) indexed=no
+ - reason (string) indexed=no
+ // True when a rule of the store rejected the version: no answer to a check lifts the rejection.
+ - rejectedByRule (boolean) indexed=no
+ + * (jnt:forgeValidationCheck) = jnt:forgeValidationCheck
+
+[jnt:forgeValidationCheck] > jnt:content
+ - checkKey (string) indexed=no
+ - label (string) indexed=no
+ - description (string) indexed=no
+ - stepOrder (long) indexed=no
+ - status (string) indexed=no
+ - comments (string) multiple indexed=no
+ - prompt (string) indexed=no
+ - updatedBy (string) indexed=no
+ - updatedAt (date) indexed=no
+
+// One tab of the page of a module: its title and its content, in the order of the list.
+[jnt:forgeTab] > jnt:content, mix:title
+ - content (string, richtext) indexed=no
+
+[jnt:forgeTabs] > jnt:content, jmix:list orderable
+ + * (jnt:forgeTab) = jnt:forgeTab
 
 [jmix:forgeSettings] mixin
    extends = jnt:virtualsite
@@ -166,6 +222,44 @@
 
 [jnt:forgeUrl] > jnt:content, jmix:siteComponent, jmix:studioOnly
 
+// A git-backed module (docs/git-backed-modules.md): one mount point per repository, mounted
+// under the modules-repository of the store site as a read-only external provider.
+[jnt:gitStoreMountPoint] > jnt:mountPoint
+ - j:gitUrl (string) mandatory nofulltext
+ - j:registeredBy (string) nofulltext
+ // Unused: versions are listed by store.json. Jahia refuses to drop a property from a deployed
+ // definition, so it stays, never read nor written.
+ - j:tagPattern (string) nofulltext hidden
+ // The branch that holds store.json, when the registration names one.
+ - j:branch (string) nofulltext hidden
+ // The company whose folder holds the data of the module, and the group the user registered it for.
+ - j:company (string) nofulltext hidden
+ - j:companyGroup (string) nofulltext hidden
+// The copy that the store keeps of the store data of a git-backed module (docs/git-backed-modules.md):
+// one archive, under <site>/contents/git-store-data, which every node of a cluster reads.
+[jnt:forgeGitCopyFolder] > jnt:content, jmix:droppableContent, jmix:list
+ + * (jnt:forgeGitCopy) = jnt:forgeGitCopy
+
+[jnt:forgeGitCopy] > jnt:content
+ // The node is named <groupId>.<module>, so the group id scopes the data of a module.
+ - moduleName (string) indexed=no
+ - data (binary)
+ - revision (string) indexed=no
+ - gitUrl (string) indexed=no
+ - branch (string) indexed=no
+ // The status of the module, the name of a module status of the store. The node of a git-backed
+ // module is read-only, so the store keeps the status here and serves it as the status of the module.
+ - status (string) indexed=no
+ + * (jnt:forgeGitArtefact) = jnt:forgeGitArtefact
+ // The validation records of a module whose data is in the folder of a company.
+ + validations (jnt:forgeValidationFolder) = jnt:forgeValidationFolder
+
+// The archive of one version of a git-backed module, which the store downloads when it validates
+// the version and serves from then on.
+[jnt:forgeGitArtefact] > jnt:content
+ - data (binary)
+ - sha256 (string) indexed=no
+ - url (string) indexed=no
 // A security advisory written by the store's security team (Jahia Security Advisory, CVE or GHSA).
 // The securityUpdates feed reads advisories from the LIVE workspace: Jahia's publication alone lists one,
 // and unpublishing it withdraws it; an edit applies once the advisory is published again. To keep a draft
@@ -193,3 +287,17 @@
  - published (boolean) = false autocreated hidden
  - fixedIn (string) mandatory multiple < '^(?!.*[.][.])([A-Za-z0-9_.-]+:)?[A-Za-z0-9_.-]+@(?=[0-9A-Za-z._+-]{1,64}$)(?![0-9.]*[0-9]{10})[0-9]+([-._+][0-9A-Za-z][0-9A-Za-z._+-]*)?$'
  - introducedIn (string) multiple < '^(?!.*[.][.])([A-Za-z0-9_.-]+:)?[A-Za-z0-9_.-]+@(?=[0-9A-Za-z._+-]{1,64}$)(?![0-9.]*[0-9]{10})[0-9]+([-._+][0-9A-Za-z][0-9A-Za-z._+-]*)?$'
+
+// The companies of a store, under the site node "companies" (docs/companies.md).
+[jnt:forgeCompanies] > jnt:content, jmix:list
+ + * (jnt:forgeCompany) = jnt:forgeCompany
+
+// A company: its name, the Maven group ids of the git-backed modules its members may register, the Jahia groups
+// whose members belong to it, and the prefixes of the git URLs its members may register.
+[jnt:forgeCompany] > jnt:content
+ - companyName (string) mandatory
+ // The folder of the company: the data of the git-backed modules registered for one of its groups.
+ + modules (jnt:forgeGitCopyFolder) = jnt:forgeGitCopyFolder
+ - groupIds (string) multiple indexed=no
+ - groups (string) multiple indexed=no
+ - gitUrlPrefixes (string) multiple indexed=no

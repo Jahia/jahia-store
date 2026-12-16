@@ -1,0 +1,1 @@
+- Added a SearchIndex probe with the search index performance statistics.
