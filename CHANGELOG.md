@@ -1,5 +1,7 @@
 # Changelog
 
+## Unreleased
+
 ## 5.3.0 (2026-12-16)
 
 > **For administrators: a site administrator now needs write access to the categories they manage.**
