@@ -639,4 +639,64 @@ describe('Storefront read views (JS module)', () => {
         cy.get('header [data-account-toggle]').should('not.exist');
         cy.get('[data-my-modules]').should('not.exist');
     });
+
+    // Mocha runs a nested suite after the cases of its parent, so the extra modules change no case above.
+    describe('when the module list is taller than the screen of a desktop', () => {
+        const extra = ['extra-1', 'extra-2', 'extra-3', 'extra-4', 'extra-5', 'extra-6'];
+
+        before(() => {
+            extra.forEach((name, i) => {
+                cy.apollo({mutation: createForgeModule, variables: {parentPath: repo, name, title: `Extra module ${i + 1}`}});
+                setNodeProperty(`${repo}/${name}`, 'published', 'true', 'en');
+            });
+        });
+
+        after(() => {
+            extra.forEach(name => cy.apollo({mutation: deleteNode, variables: {path: `${repo}/${name}`}}));
+        });
+
+        beforeEach(() => {
+            // Wider than 800 px and taller than 34rem, so the rail sits beside the grid and can stick. Narrow enough for
+            // one column of cards, so a few modules make the list taller than the screen.
+            cy.viewport(900, 600);
+            cy.visit(homeRender);
+            cy.get('[data-forge-card]', {timeout: 20000}).should('have.length.at.least', 6);
+        });
+
+        it('keeps the filter rail in view below the header at the end of the list', () => {
+            cy.get('[data-forge-filter]').then($rail => {
+                const win = $rail[0].ownerDocument.defaultView as Window;
+                const railEnd = $rail[0].getBoundingClientRect().bottom + win.scrollY;
+                cy.scrollTo('bottom');
+                // A rail that scrolled with the page would now be above the screen.
+                cy.window().its('scrollY').should('be.greaterThan', railEnd);
+            });
+            cy.get('header').not('main header').then($header => {
+                const headerBottom = $header[0].getBoundingClientRect().bottom;
+                cy.get('[data-forge-filter]').should($rail => {
+                    const box = $rail[0].getBoundingClientRect();
+                    expect(box.top, 'the top of the rail').to.be.at.least(headerBottom);
+                    expect(box.bottom, 'the bottom of the rail').to.be.at.most(Cypress.config('viewportHeight'));
+                });
+            });
+        });
+
+        it('opens the tooltip of a status over the grid at the end of the list', () => {
+            cy.get('[data-forge-filter][data-tips-ready]', {timeout: 20000});
+            cy.scrollTo('bottom');
+            cy.get('[data-forge-filter] input[name="status"][value="community"]').as('box')
+                .invoke('attr', 'aria-describedby')
+                .then(id => cy.get(`[id="${id}"]`).as('tip'));
+            cy.get('@box').focus();
+            cy.get('@tip').should('be.visible').should($tip => {
+                const doc = $tip[0].ownerDocument;
+                const tip = $tip[0].getBoundingClientRect();
+                const gridLeft = (doc.querySelector('[data-forge-card]') as HTMLElement).getBoundingClientRect().left;
+                expect(tip.right, 'the right edge of the tooltip').to.be.greaterThan(gridLeft);
+                // Over the grid, the tooltip is the topmost element: the rail neither clips it nor puts it under a card.
+                const top = doc.elementFromPoint(Math.max(tip.left, gridLeft) + 4, tip.top + (tip.height / 2));
+                expect($tip[0].contains(top), 'the tooltip is on top of the grid').to.equal(true);
+            });
+        });
+    });
 });
