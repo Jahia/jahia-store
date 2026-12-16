@@ -1,0 +1,15 @@
+# The fields of the jContent form that edits a status, with the selector of each field.
+query GetStatusFormFields($path: String!, $language: String!) {
+    forms {
+        editForm(uuidOrPath: $path, uiLocale: $language, locale: $language) {
+            sections {
+                fieldSets {
+                    fields {
+                        name
+                        selectorType
+                    }
+                }
+            }
+        }
+    }
+}

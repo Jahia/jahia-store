@@ -38,7 +38,7 @@
 
 // A module stores the name of its status. With no content category, jContent offers a status only in a status list.
 [jnt:forgeModuleStatus] > jnt:content, mix:title, jmix:editorialContent
- - summary (string, textarea) i18n
+ - summary (string, richtext) i18n
  - definition (string, richtext) i18n
 
 [jnt:forgeCategoryFilter] > jnt:content, jmix:forge, jmix:bindedComponent

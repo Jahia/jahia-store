@@ -142,6 +142,25 @@ describe('Accessibility — WCAG 2.2 AAA gate (JS module)', () => {
         audit();
     });
 
+    it('the status tooltip of the module page (open) has no WCAG 2.2 AAA violations', () => {
+        cy.visit(detailRender);
+        cy.get('[data-detail][data-tips-ready]', {timeout: 20000});
+        cy.get('[data-detail] > header [data-status]').focus();
+        cy.get('#detail-status-summary').should('be.visible');
+        audit();
+    });
+
+    it('the tooltip of a status of the Status filter (open) has no WCAG 2.2 AAA violations', () => {
+        cy.visit(render('/home'));
+        cy.get('[data-forge-filter][data-tips-ready]', {timeout: 20000});
+        cy.get('[data-forge-filter] input[name="status"][value="community-reviewed"]')
+            .focus()
+            .invoke('attr', 'aria-describedby')
+            .then(id => cy.get(`[id="${id}"]`))
+            .should('be.visible');
+        audit();
+    });
+
     it('"My modules" page has no WCAG 2.2 AAA violations', () => {
         cy.visit(render('/home/my-modules'));
         cy.contains('[data-forge-card]', 'Analytics Dashboard').should('be.visible');

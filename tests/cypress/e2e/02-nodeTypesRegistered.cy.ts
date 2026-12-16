@@ -62,10 +62,11 @@ describe('Module statuses of a store', () => {
     const getModuleStatuses: DocumentNode = require('graphql-tag/loader!../fixtures/graphql/query/getModuleStatuses.graphql');
     const getStatusFieldChoices: DocumentNode = require('graphql-tag/loader!../fixtures/graphql/query/getStatusFieldChoices.graphql');
     const getCreatableTypes: DocumentNode = require('graphql-tag/loader!../fixtures/graphql/query/getCreatableTypes.graphql');
+    const getStatusFormFields: DocumentNode = require('graphql-tag/loader!../fixtures/graphql/query/getStatusFormFields.graphql');
     const deleteNodeInWorkspace: DocumentNode = require('graphql-tag/loader!../fixtures/graphql/mutation/deleteNodeInWorkspace.graphql');
     const siteKey = 'statusstore';
     const listPath = `/sites/${siteKey}/contents/module-statuses`;
-    const statuses = ['community', 'community-reviewed', 'labs', 'supported', 'legacy'];
+    const statuses = ['supported', 'community-reviewed', 'community', 'labs', 'legacy'];
 
     type Status = {name: string; displayName: string; summary: {value: string} | null; definition: {value: string} | null};
     type Field = {name: string; valueConstraints: {value: {string: string}; displayValue: string}[]};
@@ -118,6 +119,25 @@ describe('Module statuses of a store', () => {
         });
     });
 
+    it('links each English short definition of a new store to the section of its status', () => {
+        // The tooltips of the storefront turn href="#status-<name>" into a link to the Module statuses page.
+        statusesIn('LIVE', 'en').should((nodes: Status[]) => nodes.forEach(n => {
+            const hrefs = [...n.summary.value.matchAll(/href="([^"]*)"/g)].map(m => m[1]);
+            expect(hrefs, `the links of the summary of ${n.name}`).to.deep.equal([`#status-${n.name}`]);
+        }));
+    });
+
+    it('lets an editor write the short definition and the definition of a status as rich text', () => {
+        cy.apollo({query: getStatusFormFields, variables: {path: `${listPath}/supported`, language: 'en'}})
+            .its('data.forms.editForm.sections')
+            .should(sections => {
+                const fields: {name: string; selectorType: string}[] = sections.flatMap(s => s.fieldSets).flatMap(fs => fs.fields);
+                const selector = (name: string) => fields.find(f => f.name === name)?.selectorType;
+                expect(selector('summary'), 'the selector of summary').to.equal('RichText');
+                expect(selector('definition'), 'the selector of definition').to.equal('RichText');
+            });
+    });
+
     it('offers the status list in the contents folder of the store, and a status only in that list', () => {
         type Group = {name: string; children: {name: string}[]};
         const offered = (path: string): Cypress.Chainable<string[]> =>
@@ -138,7 +158,7 @@ describe('Module statuses of a store', () => {
                 const status = fields.find(f => f.name === 'status' || f.name.endsWith('_status'));
                 expect(status.valueConstraints.map(c => c.value.string)).to.deep.equal(statuses);
                 expect(status.valueConstraints.map(c => c.displayValue))
-                    .to.deep.equal(['Community', 'Community (reviewed)', 'Labs', 'Supported', 'Legacy']);
+                    .to.deep.equal(['Supported', 'Community (reviewed)', 'Community', 'Labs', 'Legacy']);
             });
     });
 

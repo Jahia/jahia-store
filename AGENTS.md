@@ -109,7 +109,9 @@ authenticated users are denied (`GqlAccessDeniedException`). This shapes the API
   `after()`, since `deleteSite` does not.
 - **Module statuses are content of each store.** Each `jnt:forgeModuleStatus` of
   `<site>/contents/module-statuses` is a status: its name is the value that `status` stores, its title the
-  label. The import of `jahia-store-template` seeds them, and `choicelist[forgeStatuses]`
+  label. Its short definition (`summary`) and its definition are rich text. In a short definition, a link to
+  `#status-<name>` leads to the section of that status on the store's Module statuses page, which
+  jahia-store-template resolves. The import of `jahia-store-template` seeds them, and `choicelist[forgeStatuses]`
   (`statuses/ForgeStatusChoiceListInitializer`) offers them. Never rename a status: edit its title.
   jahia-store holds no copy of their texts. The first time the template set starts with its patch
   `settings/patches/groovy/01-moduleStatuses.started.groovy`, the patch gives them to each store that has
