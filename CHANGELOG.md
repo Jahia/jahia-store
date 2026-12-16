@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Added
+
+- **Where to create issues.** `scripts/set-issues-url.groovy` sets the `authorURL` of the store's modules
+  and packages, which the module page of `jahia-store-template` now labels *Where to create issues*. A
+  supported entry gets Jahia Support, `https://support.jahia.com/`. Another entry gets the issues of its
+  GitHub repository, when that repository is public, not archived and open to issues. The script holds the
+  values reviewed on storedev, and changes an entry only while it holds its reviewed value.
+
+  **What to do:** run it from the Groovy console in the `live` workspace, with `DRY_RUN = true` first.
+  `MODE = 'rollback'` writes the reviewed values back.
+
 ## 5.3.0 (2026-12-16)
 
 > **For administrators: a site administrator now needs write access to the categories they manage.**
