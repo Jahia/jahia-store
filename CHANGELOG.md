@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 5.3.0 (2026-12-16)
+
 > **For administrators: a site administrator now needs write access to the categories they manage.**
 > The store's category screen (set the root category, add and delete categories) now acts with the
 > user's own rights on `/sites/systemsite/categories`, as the title update already did. A server
