@@ -16,8 +16,9 @@ contract.
 - Java source level is **below 16** — no `instanceof` pattern matching, no
   records in this module. Use classic `instanceof` + cast.
 - This module ALSO ships the **jContent admin app** (`src/javascript/`,
-  React 18 + Moonstone + Apollo, a webpack Module-Federation remote built by the
-  `frontend-maven-plugin`). It registers the **Store administration** entry in the
+  React 18 + Moonstone + Apollo, a Vite Module-Federation remote built with
+  `@jahia/vite-federation-plugin` by the `frontend-maven-plugin`, Yarn 4 through
+  Corepack; it needs app-shell 4.1 or later). It registers the **Store administration** entry in the
   Jahia site administration with Settings / Categories / Roles nested under it.
   ⚠️ jContent composes a child admin route's target as **`<section>-<parentRoute>`**:
   the parent `forgeAdministration` targets `administration-sites:998`

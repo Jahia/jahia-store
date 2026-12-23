@@ -2,7 +2,7 @@ import React, {useEffect, useState} from 'react';
 import {useMutation, useQuery} from '@apollo/client';
 import {useTranslation} from 'react-i18next';
 import {Button, Field, Input} from '@jahia/moonstone';
-import styles from './ForgeSettings.scss';
+import styles from './ForgeSettings.module.scss';
 import {GET_FORGE_SETTINGS, GET_SITE_IMAGES, UPDATE_FORGE_SETTINGS} from './ForgeSettings.gql';
 
 /** Edit-workspace file URL for a media node path (jContent renders the default workspace). */

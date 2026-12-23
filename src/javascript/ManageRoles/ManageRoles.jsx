@@ -2,7 +2,7 @@ import React, {useEffect, useState} from 'react';
 import {useLazyQuery, useMutation, useQuery} from '@apollo/client';
 import {useTranslation} from 'react-i18next';
 import {Button, Field, Input} from '@jahia/moonstone';
-import styles from './ManageRoles.scss';
+import styles from './ManageRoles.module.scss';
 import {
     GET_MANAGE_ROLES_SETTINGS,
     GRANT_SITE_ROLE,

@@ -45,9 +45,9 @@
     </scm>
     <properties>
         <jahia-depends>
-            default,facets,rating,siteSettings,videostreaming,graphql-dxm-provider
+            default,app-shell=4.1,facets,rating,siteSettings,videostreaming,graphql-dxm-provider
         </jahia-depends>
-        <yarn.arguments>build:production</yarn.arguments>
+        <yarn.arguments>build</yarn.arguments>
         <require-capability>
             osgi.extender;filter:="(osgi.extender=org.jahia.bundles.blueprint.extender.config)"
         </require-capability>
@@ -188,31 +188,33 @@
                 <version>2.0.2</version>
                 <executions>
                     <execution>
-                        <id>install-node-and-yarn</id>
+                        <id>install-node-and-corepack</id>
                         <phase>generate-resources</phase>
                         <goals>
-                            <goal>install-node-and-yarn</goal>
+                            <goal>install-node-and-corepack</goal>
                         </goals>
                         <configuration>
                             <nodeVersion>v22.20.0</nodeVersion>
-                            <yarnVersion>v1.22.21</yarnVersion>
                         </configuration>
                     </execution>
                     <execution>
                         <id>yarn-install</id>
                         <phase>generate-resources</phase>
                         <goals>
-                            <goal>yarn</goal>
+                            <goal>corepack</goal>
                         </goals>
+                        <configuration>
+                            <arguments>yarn install</arguments>
+                        </configuration>
                     </execution>
                     <execution>
                         <id>yarn-build</id>
                         <phase>generate-resources</phase>
                         <goals>
-                            <goal>yarn</goal>
+                            <goal>corepack</goal>
                         </goals>
                         <configuration>
-                            <arguments>${yarn.arguments}</arguments>
+                            <arguments>yarn ${yarn.arguments}</arguments>
                         </configuration>
                     </execution>
                 </executions>

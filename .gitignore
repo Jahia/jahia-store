@@ -22,3 +22,8 @@ ehthumbs.db
 Icon?
 Thumbs.db
 *.DS_Store
+# Yarn 4
+/.yarn/install-state.gz
+
+# Vite federation plugin temporary files
+.__*

@@ -2,7 +2,7 @@ import React, {useEffect, useState} from 'react';
 import {useMutation, useQuery} from '@apollo/client';
 import {useTranslation} from 'react-i18next';
 import {Button, Field, Input} from '@jahia/moonstone';
-import styles from './CategorySettings.scss';
+import styles from './CategorySettings.module.scss';
 import {
     ADD_FORGE_CATEGORY,
     DELETE_FORGE_CATEGORY,
