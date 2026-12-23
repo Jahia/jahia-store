@@ -29,7 +29,7 @@
     <parent>
         <artifactId>jahia-modules</artifactId>
         <groupId>org.jahia.modules</groupId>
-        <version>8.2.2.1</version>
+        <version>8.2.3.11</version>
     </parent>
     <groupId>org.jahia.community</groupId>
     <artifactId>jahia-store</artifactId>
@@ -161,6 +161,14 @@
     </dependencies>
     <build>
         <plugins>
+            <!-- The jahia-modules 8.2.3.11 parent pins maven-surefire-plugin 2.22.2, whose JUnit
+                 Platform provider needs Platform 1.x. junit-jupiter 6.x brings Platform 6, so the
+                 forked test JVM dies with NoClassDefFoundError before any test runs. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <version>3.6.1</version>
+            </plugin>
             <plugin>
                 <groupId>org.apache.felix</groupId>
                 <artifactId>maven-bundle-plugin</artifactId>
