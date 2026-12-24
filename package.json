@@ -45,7 +45,7 @@
     "rimraf": "^6.1.5",
     "rollup-plugin-sbom": "^5.0.4",
     "sass-embedded": "^1.109.0",
-    "strip-ansi": "^7.2.0",
+    "strip-ansi": "^8.0.0",
     "sync-pom-version-to-package": "^1.6.1",
     "vite": "^8.4.5"
   },
