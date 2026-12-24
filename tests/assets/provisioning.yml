@@ -10,6 +10,14 @@
   uninstallPreviousVersion: true
 - karafCommand: "log:log 'END - Install javascript-modules-engine'"
 
+# The administration UI of jahia-store is a Vite remote, which needs app-shell 4.1 (jahia-depends
+# app-shell=4.1). Jahia 8.2.3.x ships app-shell 3.x, so install 4.1.0 explicitly; an image that already
+# ships it keeps its copy.
+- installOrUpgradeBundle:
+      - 'mvn:org.jahia.modules/app-shell/4.1.0'
+  autoStart: true
+  uninstallPreviousVersion: true
+
 - karafCommand: "log:log 'START - Install dependencies'"
 - installBundle:
       - 'mvn:org.jahia.modules/font-awesome/LATEST'
