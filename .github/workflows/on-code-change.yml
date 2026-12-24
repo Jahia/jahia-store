@@ -19,7 +19,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: Jahia/jahia-modules-action/static-analysis@38fe3f6f6a1f10cf69db2997839bf3f709d89f6d # v2
+      # The action calls the Yarn 1 of the runner. Corepack replaces it with the Yarn that each
+      # package.json names: Yarn 4 for the module, Yarn 1 for tests/.
+      - run: corepack enable
+      - uses: Jahia/jahia-modules-action/static-analysis@48fba59c7d8d76f23c252c8b7094276128cf0a2b # v2.119.7
         with:
           # Match the Node the Maven build embeds (frontend-maven-plugin: v22.6.0);
           # the dependency tree (normalize-package-data@7 via resolutions) needs Node >= 18.17.
