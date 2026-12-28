@@ -95,7 +95,8 @@
 /* The alert stays in sight when the content is scrolled, because the actions are in the header of the page. */
 .roles_alert {
     position: sticky;
-    top: 0;
+    /* Cancels the padding of the layout, so no content shows between the header and the alert. */
+    top: calc(-1 * var(--moon-spacing-large));
     z-index: 1;
     padding: 12px 16px;
     border-radius: 4px;
