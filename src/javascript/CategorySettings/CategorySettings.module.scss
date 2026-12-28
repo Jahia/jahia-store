@@ -108,6 +108,13 @@
 /* The doubled class outranks the light border of the Moonstone Input. #767676 on white = 4.54:1 (SC 1.4.11). */
 .category_input.category_input {
     border-color: #767676;
+
+    /* Moonstone draws a pale focus outline (1.74:1 on white) with a rule of high specificity: the repeated pseudo-class outranks it. */
+    &:focus-within:focus-within {
+        outline: 2px solid #0077cc;
+        outline-offset: 2px;
+        border-color: #0077cc;
+    }
 }
 
 /* The Moonstone Field keeps room on the left that this page does not use. The doubled class outranks its style. */
