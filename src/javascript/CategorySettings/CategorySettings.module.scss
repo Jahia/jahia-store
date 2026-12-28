@@ -108,3 +108,10 @@
 .category_input.category_input {
     border-color: #767676;
 }
+
+/* The Moonstone Field keeps room on the left that this page does not use. The doubled class outranks its style. */
+.category_root_input.category_root_input > *,
+.category_editor_titles.category_editor_titles > * {
+    padding-left: 0;
+    border-left: 0;
+}

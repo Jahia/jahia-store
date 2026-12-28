@@ -115,3 +115,9 @@
 .forge_input.forge_input {
     border-color: #767676;
 }
+
+/* The Moonstone Field keeps room on the left that this page does not use. The doubled class outranks its style. */
+.forge_form.forge_form > * {
+    padding-left: 0;
+    border-left: 0;
+}
