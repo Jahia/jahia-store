@@ -41,7 +41,7 @@ describe('Forge settings — live UI', () => {
         cy.login();
         cy.visit(`/jahia/administration/${siteKey}/forgeSettings`);
 
-        cy.contains('h2', siteKey, {timeout: 60000}).should('be.visible');
+        cy.contains('h1', siteKey, {timeout: 60000}).should('be.visible');
 
         cy.get('#forge-url input').clear().type('https://store.example.com');
         cy.get('#forge-id input').clear().type('forge-ui-1');
@@ -67,7 +67,7 @@ describe('Forge settings — live UI', () => {
         // Landing on a child auto-opens its parent group in the admin tree, so all
         // three leaves and the group header are visible together.
         cy.visit(`/jahia/administration/${siteKey}/forgeSettings`);
-        cy.contains('h2', siteKey, {timeout: 60000}).should('be.visible');
+        cy.contains('h1', siteKey, {timeout: 60000}).should('be.visible');
 
         cy.contains(/store administration/i, {timeout: 15000}).should('be.visible');
         // Exact labels (the screen heading "…settings" and "Site roles" must not match).
@@ -95,7 +95,7 @@ describe('Forge settings — live UI', () => {
     it('edits the branding/footer fields and reloads them', () => {
         cy.login();
         cy.visit(`/jahia/administration/${siteKey}/forgeSettings`);
-        cy.contains('h2', siteKey, {timeout: 60000}).should('be.visible');
+        cy.contains('h1', siteKey, {timeout: 60000}).should('be.visible');
 
         // The logo picker + footer section are part of the Settings screen now.
         cy.contains(/^Logo$/).should('be.visible');

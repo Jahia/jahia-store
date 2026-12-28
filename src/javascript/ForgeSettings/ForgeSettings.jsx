@@ -1,7 +1,7 @@
 import React, {useEffect, useState} from 'react';
 import {useMutation, useQuery} from '@apollo/client';
 import {useTranslation} from 'react-i18next';
-import {Button, Field, Input} from '@jahia/moonstone';
+import {Button, Field, Header, Input, LayoutContent, Paper} from '@jahia/moonstone';
 import styles from './ForgeSettings.module.scss';
 import {GET_FORGE_SETTINGS, GET_SITE_IMAGES, UPDATE_FORGE_SETTINGS} from './ForgeSettings.gql';
 
@@ -140,39 +140,76 @@ export function ForgeSettings({siteKey}) {
         setSaveStatus('cancel');
     };
 
+    const title = `${t('label.title')} — ${siteKey}`;
+    const header = <Header title={title}/>;
+
     if (loading) {
-        return <div className={styles.forge_loading}>{t('label.loading')}</div>;
+        return (
+            <LayoutContent hasPadding className={styles.forge_layout} header={header}>
+                <div className={styles.forge_loading}>{t('label.loading')}</div>
+            </LayoutContent>
+        );
     }
 
     if (error) {
         return (
-            <div className={styles.forge_error} role="alert">
-                {t('errors.load.failed')}: {error.message}
-            </div>
+            <LayoutContent hasPadding className={styles.forge_layout} header={header}>
+                <Paper className={styles.forge_card}>
+                    <div className={styles.forge_error} role="alert">
+                        {t('errors.load.failed')}: {error.message}
+                    </div>
+                </Paper>
+            </LayoutContent>
         );
     }
 
     return (
-        <div>
-            <div className={styles.forge_page_header}>
-                <h2>{t('label.title')} — {siteKey}</h2>
-            </div>
-            <div className={styles.forge_container}>
-                {saveStatus === 'success' && (
-                    <div className={`${styles.forge_alert} ${styles.success}`} role="status">
-                        {t('success.update')}
-                    </div>
-                )}
-                {saveStatus === 'error' && (
-                    <div className={`${styles.forge_alert} ${styles.error}`} role="alert">
-                        {t('errors.update.failed')}
-                    </div>
-                )}
+        <LayoutContent
+            hasPadding
+            className={styles.forge_layout}
+            header={
+                <Header
+                    title={title}
+                    mainActions={
+                        <>
+                            <Button
+                                type="button"
+                                size="big"
+                                variant="ghost"
+                                label={t('label.cancel')}
+                                isDisabled={saving}
+                                onClick={handleCancel}
+                            />
+                            <Button
+                                type="button"
+                                size="big"
+                                label={saving ? t('label.saving') : t('label.save')}
+                                isDisabled={saving}
+                                onClick={handleSubmit}
+                            />
+                        </>
+                    }
+                />
+            }
+        >
+            {saveStatus === 'success' && (
+                <div className={`${styles.forge_alert} ${styles.success}`} role="status">
+                    {t('success.update')}
+                </div>
+            )}
+            {saveStatus === 'error' && (
+                <div className={`${styles.forge_alert} ${styles.error}`} role="alert">
+                    {t('errors.update.failed')}
+                </div>
+            )}
 
+            <Paper className={styles.forge_card}>
                 <div className={styles.forge_form}>
                     <Field label={t('label.url')} id="forge-url">
                         <Input
                             id="forge-url"
+                            size="big"
+                            className={styles.forge_input}
                             value={url}
                             placeholder={t('label.urlPlaceholder')}
                             onChange={e => setUrl(e.target.value)}
@@ -180,16 +217,30 @@ export function ForgeSettings({siteKey}) {
                     </Field>
 
                     <Field label={t('label.id')} id="forge-id">
-                        <Input id="forge-id" value={id} onChange={e => setId(e.target.value)}/>
+                        <Input
+                            id="forge-id"
+                            size="big"
+                            className={styles.forge_input}
+                            value={id}
+                            onChange={e => setId(e.target.value)}
+                        />
                     </Field>
 
                     <Field label={t('label.user')} id="forge-user">
-                        <Input id="forge-user" value={user} onChange={e => setUser(e.target.value)}/>
+                        <Input
+                            id="forge-user"
+                            size="big"
+                            className={styles.forge_input}
+                            value={user}
+                            onChange={e => setUser(e.target.value)}
+                        />
                     </Field>
 
                     <Field label={t('label.password')} id="forge-password">
                         <Input
                             id="forge-password"
+                            size="big"
+                            className={styles.forge_input}
                             type="password"
                             value={password}
                             placeholder={passwordSet ? t('label.passwordUnchanged') : ''}
@@ -199,9 +250,12 @@ export function ForgeSettings({siteKey}) {
                             {passwordSet ? t('label.passwordReplaceHint') : t('label.passwordNewHint')}
                         </div>
                     </Field>
+                </div>
+            </Paper>
 
-                    <h3 className={styles.forge_section}>{t('branding.title')}</h3>
-
+            <Paper className={styles.forge_card}>
+                <h2 className={styles.forge_section}>{t('branding.title')}</h2>
+                <div className={styles.forge_form}>
                     <Field label={t('label.logo')} id="forge-logo">
                         <div className={styles.forge_logo_current} data-logo-path={logoPath}>
                             {logoPath ? (
@@ -243,38 +297,26 @@ export function ForgeSettings({siteKey}) {
                             </div>
                         )}
                     </Field>
+                </div>
+            </Paper>
 
-                    <h3 className={styles.forge_section}>{t('footer.title')}</h3>
-
+            <Paper className={styles.forge_card}>
+                <h2 className={styles.forge_section}>{t('footer.title')}</h2>
+                <div className={styles.forge_form}>
                     {FOOTER_FIELDS.map(f => (
                         <Field key={f.name} label={t(f.label)} id={`forge-${f.name}`}>
                             <Input
                                 id={`forge-${f.name}`}
+                                size="big"
+                                className={styles.forge_input}
                                 value={footer[f.name] || ''}
                                 onChange={e => setFooterField(f.name, e.target.value)}
                             />
                         </Field>
                     ))}
-
-                    <div className={styles.forge_actions}>
-                        <Button
-                            type="button"
-                            label={saving ? t('label.saving') : t('label.save')}
-                            variant="primary"
-                            isDisabled={saving}
-                            onClick={handleSubmit}
-                        />
-                        <Button
-                            type="button"
-                            label={t('label.cancel')}
-                            variant="secondary"
-                            isDisabled={saving}
-                            onClick={handleCancel}
-                        />
-                    </div>
                 </div>
-            </div>
-        </div>
+            </Paper>
+        </LayoutContent>
     );
 }
 
