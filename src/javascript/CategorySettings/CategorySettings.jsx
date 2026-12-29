@@ -1,7 +1,7 @@
 import React, {useEffect, useState} from 'react';
 import {useMutation, useQuery} from '@apollo/client';
 import {useTranslation} from 'react-i18next';
-import {Button, Field, Input} from '@jahia/moonstone';
+import {Button, Field, Header, Input, LayoutContent, Paper} from '@jahia/moonstone';
 import styles from './CategorySettings.module.scss';
 import {
     ADD_FORGE_CATEGORY,
@@ -41,24 +41,38 @@ export function CategorySettings({siteKey}) {
     const [updateCategoryTitles] = useMutation(UPDATE_FORGE_CATEGORY_TITLES, {refetchQueries});
     const [deleteCategory] = useMutation(DELETE_FORGE_CATEGORY, {refetchQueries});
 
+    const header = <Header title={`${t('categories.title')} — ${siteKey}`}/>;
+
     if (loading) {
-        return <div className={styles.category_loading}>{t('label.loading')}</div>;
+        return (
+            <LayoutContent hasPadding className={styles.category_layout} header={header}>
+                <div className={styles.category_loading}>{t('label.loading')}</div>
+            </LayoutContent>
+        );
     }
 
     if (error) {
         return (
-            <div className={styles.category_error} role="alert">
-                {t('errors.load.failed')}: {error.message}
-            </div>
+            <LayoutContent hasPadding className={styles.category_layout} header={header}>
+                <Paper className={styles.category_card}>
+                    <div className={styles.category_error} role="alert">
+                        {t('errors.load.failed')}: {error.message}
+                    </div>
+                </Paper>
+            </LayoutContent>
         );
     }
 
     const settings = data && data.forge && data.forge.categorySettings;
     if (!settings) {
         return (
-            <div className={styles.category_error} role="alert">
-                {t('errors.load.failed')}
-            </div>
+            <LayoutContent hasPadding className={styles.category_layout} header={header}>
+                <Paper className={styles.category_card}>
+                    <div className={styles.category_error} role="alert">
+                        {t('errors.load.failed')}
+                    </div>
+                </Paper>
+            </LayoutContent>
         );
     }
 
@@ -170,152 +184,154 @@ export function CategorySettings({siteKey}) {
     };
 
     return (
-        <div>
-            <div className={styles.category_page_header}>
-                <h2>{t('categories.title')} — {siteKey}</h2>
-            </div>
-            <div className={styles.category_container}>
-                {status === 'success' && (
-                    <div className={`${styles.category_alert} ${styles.success}`} role="status">{statusMessage}</div>
-                )}
-                {status === 'error' && (
-                    <div className={`${styles.category_alert} ${styles.error}`} role="alert">{statusMessage}</div>
-                )}
+        <LayoutContent hasPadding className={styles.category_layout} header={header}>
+            {status === 'success' && (
+                <div className={`${styles.category_alert} ${styles.success}`} role="status">{statusMessage}</div>
+            )}
+            {status === 'error' && (
+                <div className={`${styles.category_alert} ${styles.error}`} role="alert">{statusMessage}</div>
+            )}
 
-                <section className={styles.category_section}>
-                    <h3 className={styles.category_section_title}>
-                        {t('categories.root.heading')}
-                    </h3>
-                    <div className={styles.category_root_current}>
-                        {settings.rootCategoryPath
-                            ? `${settings.rootCategoryDisplayName} (${settings.rootCategoryPath})`
-                            : t('categories.root.none')}
+            <Paper className={styles.category_card}>
+                <h2 className={styles.category_section_title}>
+                    {t('categories.root.heading')}
+                </h2>
+                <div className={styles.category_root_current}>
+                    {settings.rootCategoryPath
+                        ? `${settings.rootCategoryDisplayName} (${settings.rootCategoryPath})`
+                        : t('categories.root.none')}
+                </div>
+                <div className={styles.category_root_row}>
+                    <div className={styles.category_root_input}>
+                        <Field label={t('categories.root.uuidField')} id="root-category-uuid">
+                            <Input
+                                id="root-category-uuid"
+                                size="big"
+                                className={styles.category_input}
+                                placeholder={t('categories.root.uuidPlaceholder')}
+                                value={rootCategoryInput}
+                                onChange={e => setRootCategoryInput(e.target.value)}
+                            />
+                        </Field>
                     </div>
-                    <div className={styles.category_root_row}>
-                        <div className={styles.category_root_input}>
-                            <Field label={t('categories.root.uuidField')} id="root-category-uuid">
-                                <Input
-                                    id="root-category-uuid"
-                                    placeholder={t('categories.root.uuidPlaceholder')}
-                                    value={rootCategoryInput}
-                                    onChange={e => setRootCategoryInput(e.target.value)}
-                                />
-                            </Field>
-                        </div>
-                        <Button
-                            type="button"
-                            label={t('label.save')}
-                            variant="primary"
-                            isDisabled={!rootCategoryInput.trim()}
-                            onClick={handleSetRoot}
-                        />
-                    </div>
-                </section>
+                    <Button
+                        type="button"
+                        size="big"
+                        label={t('label.save')}
+                        isDisabled={!rootCategoryInput.trim()}
+                        onClick={handleSetRoot}
+                    />
+                </div>
+            </Paper>
 
-                {settings.rootCategoryUuid && (
-                    <>
-                        <section className={styles.category_section}>
-                            <h3 className={styles.category_section_title}>
-                                {t('categories.list.heading')}
-                            </h3>
-                            {settings.categories.length === 0 ? (
-                                <div className={styles.category_item_meta}>{t('categories.list.empty')}</div>
-                            ) : (
-                                <ul className={styles.category_list}>
-                                    {settings.categories.map(c => (
-                                        <li key={c.uuid} className={styles.category_item}>
-                                            <div>
-                                                <div>{c.displayName}</div>
-                                                <div className={styles.category_item_meta}>
-                                                    {c.titles.filter(x => x.title).map(x => x.language).join(', ') || t('categories.list.untranslated')}
-                                                    {c.usages.length > 0 && (
-                                                        <> · {t('categories.list.usages', {count: c.usages.length})}</>
-                                                    )}
-                                                </div>
+            {settings.rootCategoryUuid && (
+                <>
+                    <Paper className={styles.category_card}>
+                        <h2 className={styles.category_section_title}>
+                            {t('categories.list.heading')}
+                        </h2>
+                        {settings.categories.length === 0 ? (
+                            <div className={styles.category_item_meta}>{t('categories.list.empty')}</div>
+                        ) : (
+                            <ul className={styles.category_list}>
+                                {settings.categories.map(c => (
+                                    <li key={c.uuid} className={styles.category_item}>
+                                        <div>
+                                            <div>{c.displayName}</div>
+                                            <div className={styles.category_item_meta}>
+                                                {c.titles.filter(x => x.title).map(x => x.language).join(', ') || t('categories.list.untranslated')}
+                                                {c.usages.length > 0 && (
+                                                    <> · {t('categories.list.usages', {count: c.usages.length})}</>
+                                                )}
                                             </div>
-                                            <div className={styles.category_item_actions}>
-                                                <Button
-                                                    type="button"
-                                                    label={t('label.edit')}
-                                                    variant="secondary"
-                                                    size="small"
-                                                    onClick={() => openEditor(c)}
-                                                />
-                                                <Button
-                                                    type="button"
-                                                    label={t('label.delete')}
-                                                    variant="danger"
-                                                    size="small"
-                                                    onClick={() => handleDelete(c)}
-                                                />
-                                            </div>
-                                        </li>
-                                    ))}
-                                </ul>
-                            )}
-                        </section>
-
-                        {editingUuid && (
-                            <section className={styles.category_editor}>
-                                <h3 className={styles.category_section_title}>
-                                    {t('categories.editor.heading')}
-                                </h3>
-                                <div className={styles.category_editor_titles}>
-                                    {settings.siteLanguages.map(lang => (
-                                        <Field key={lang} label={lang} id={`title-${lang}`}>
-                                            <Input
-                                                id={`title-${lang}`}
-                                                value={editingTitles[lang] || ''}
-                                                onChange={e => setEditingTitles(prev => ({...prev, [lang]: e.target.value}))}
+                                        </div>
+                                        <div className={styles.category_item_actions}>
+                                            <Button
+                                                type="button"
+                                                label={t('label.edit')}
+                                                size="small"
+                                                onClick={() => openEditor(c)}
                                             />
-                                        </Field>
-                                    ))}
-                                </div>
-                                <div className={styles.category_editor_actions}>
-                                    <Button
-                                        type="button"
-                                        label={t('label.save')}
-                                        variant="primary"
-                                        onClick={handleSaveTitles}
-                                    />
-                                    <Button
-                                        type="button"
-                                        label={t('label.cancel')}
-                                        variant="secondary"
-                                        onClick={closeEditor}
-                                    />
-                                </div>
-                            </section>
+                                            <Button
+                                                type="button"
+                                                label={t('label.delete')}
+                                                variant="outlined"
+                                                color="danger"
+                                                size="small"
+                                                onClick={() => handleDelete(c)}
+                                            />
+                                        </div>
+                                    </li>
+                                ))}
+                            </ul>
                         )}
+                    </Paper>
 
-                        <section className={styles.category_section}>
-                            <h3 className={styles.category_section_title}>
-                                {t('categories.add.heading')}
-                            </h3>
-                            <div className={styles.category_add_row}>
-                                <div className={styles.category_root_input}>
-                                    <Field label={t('categories.add.nameField')} id="new-category-name">
+                    {editingUuid && (
+                        <Paper className={styles.category_card}>
+                            <h2 className={styles.category_section_title}>
+                                {t('categories.editor.heading')}
+                            </h2>
+                            <div className={styles.category_editor_titles}>
+                                {settings.siteLanguages.map(lang => (
+                                    <Field key={lang} label={lang} id={`title-${lang}`}>
                                         <Input
-                                            id="new-category-name"
-                                            placeholder={t('categories.add.namePlaceholder')}
-                                            value={newCategoryName}
-                                            onChange={e => setNewCategoryName(e.target.value)}
+                                            id={`title-${lang}`}
+                                            size="big"
+                                            className={styles.category_input}
+                                            value={editingTitles[lang] || ''}
+                                            onChange={e => setEditingTitles(prev => ({...prev, [lang]: e.target.value}))}
                                         />
                                     </Field>
-                                </div>
+                                ))}
+                            </div>
+                            <div className={styles.category_editor_actions}>
                                 <Button
                                     type="button"
-                                    label={t('label.add')}
-                                    variant="primary"
-                                    isDisabled={!newCategoryName.trim()}
-                                    onClick={handleAdd}
+                                    size="big"
+                                    label={t('label.save')}
+                                    onClick={handleSaveTitles}
+                                />
+                                <Button
+                                    type="button"
+                                    size="big"
+                                    variant="ghost"
+                                    label={t('label.cancel')}
+                                    onClick={closeEditor}
                                 />
                             </div>
-                        </section>
-                    </>
-                )}
-            </div>
-        </div>
+                        </Paper>
+                    )}
+
+                    <Paper className={styles.category_card}>
+                        <h2 className={styles.category_section_title}>
+                            {t('categories.add.heading')}
+                        </h2>
+                        <div className={styles.category_add_row}>
+                            <div className={styles.category_root_input}>
+                                <Field label={t('categories.add.nameField')} id="new-category-name">
+                                    <Input
+                                        id="new-category-name"
+                                        size="big"
+                                        className={styles.category_input}
+                                        placeholder={t('categories.add.namePlaceholder')}
+                                        value={newCategoryName}
+                                        onChange={e => setNewCategoryName(e.target.value)}
+                                    />
+                                </Field>
+                            </div>
+                            <Button
+                                type="button"
+                                size="big"
+                                label={t('label.add')}
+                                isDisabled={!newCategoryName.trim()}
+                                onClick={handleAdd}
+                            />
+                        </div>
+                    </Paper>
+                </>
+            )}
+        </LayoutContent>
     );
 }
 

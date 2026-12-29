@@ -61,7 +61,7 @@ describe('Category settings — live UI', () => {
             .clear()
             .type(rootCategoryUuid)
             .should('have.value', rootCategoryUuid);
-        cy.contains('h3', /Root category/i)
+        cy.contains('h2', /Root category/i)
             .parent()
             .within(() => {
                 cy.contains('button', /^Save$/i).should('not.be.disabled').click();
@@ -73,7 +73,7 @@ describe('Category settings — live UI', () => {
             .clear()
             .type('ui-portlets')
             .should('have.value', 'ui-portlets');
-        cy.contains('h3', /Add a category/i)
+        cy.contains('h2', /Add a category/i)
             .parent()
             .within(() => {
                 cy.contains('button', /^Add$/i).should('not.be.disabled').click();
@@ -89,7 +89,7 @@ describe('Category settings — live UI', () => {
             .clear()
             .type('Portlets FR')
             .should('have.value', 'Portlets FR');
-        cy.contains('h3', /Edit category titles/i)
+        cy.contains('h2', /Edit category titles/i)
             .parent()
             .within(() => {
                 cy.contains('button', /^Save$/i).should('not.be.disabled').click();

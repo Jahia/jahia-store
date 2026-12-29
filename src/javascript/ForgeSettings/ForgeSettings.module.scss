@@ -1,26 +1,28 @@
-.forge_page_header {
-    padding: 24px 24px 0;
+/* The wrapper of LayoutContent wraps its flex column, so the content takes the width of the page. */
+.forge_layout {
+    flex-wrap: nowrap;
+    width: 100%;
 }
 
-.forge_container {
-    padding: 24px;
-    max-width: 720px;
+/* The white card that holds the content of the page, on the grey background of the administration. */
+.forge_card {
+    box-sizing: border-box;
+    width: 100%;
 }
 
 .forge_form {
     display: flex;
     flex-direction: column;
     gap: 16px;
-    margin-top: 16px;
+    max-width: 720px;
 }
 
-.forge_actions {
-    display: flex;
-    gap: 12px;
-    margin-top: 24px;
-}
-
+/* The alert stays in sight when the content is scrolled, because the actions are in the header of the page. */
 .forge_alert {
+    position: sticky;
+    /* Cancels the padding of the layout, so no content shows between the header and the alert. */
+    top: calc(-1 * var(--moon-spacing-large));
+    z-index: 1;
     padding: 12px 16px;
     border-radius: 4px;
     margin-bottom: 16px;
@@ -48,10 +50,9 @@
 }
 
 .forge_section {
-    margin: 24px 0 0;
-    padding-top: 16px;
-    border-top: 1px solid var(--color-gray-light, #e5e5e5);
+    margin: 0 0 16px;
     font-size: 1.05em;
+    font-weight: 600;
 }
 
 .forge_logo_current {
@@ -109,4 +110,22 @@
     &.selected {
         border-color: var(--color-accent, #463cba);
     }
+}
+
+/* The doubled class outranks the light border of the Moonstone Input. #767676 on white = 4.54:1 (SC 1.4.11). */
+.forge_input.forge_input {
+    border-color: #767676;
+
+    /* Moonstone draws a pale focus outline (1.74:1 on white) with a rule of high specificity: the repeated pseudo-class outranks it. */
+    &:focus-within:focus-within {
+        outline: 2px solid #0077cc;
+        outline-offset: 2px;
+        border-color: #0077cc;
+    }
+}
+
+/* The Moonstone Field keeps room on the left that this page does not use. The doubled class outranks its style. */
+.forge_form.forge_form > * {
+    padding-left: 0;
+    border-left: 0;
 }

@@ -47,9 +47,9 @@ describe('Manage roles — live UI', () => {
         // right pane (200 status, but no route mount).
         cy.visit(`/jahia/administration/${siteKey}/storeRoles`);
 
-        // The role-name h3 is the most reliable "ready" signal — it depends
+        // The role-name h2 is the most reliable "ready" signal — it depends
         // on the ACL fetch completing.
-        cy.contains('h3', /administrator/i, {timeout: 60000}).should('be.visible');
+        cy.contains('h2', /administrator/i, {timeout: 60000}).should('be.visible');
 
         // Keep the whole interaction scoped to the administrator section.
         // Cypress's default `cy.contains('li', 'root')` would otherwise match

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Changed
+
+- The settings, categories and roles pages of the store administration use the page layout of the other administration
+  pages: the title is in a header and the content is in white cards. *Save* and *Cancel* of the settings page are in the
+  header.
+
 ## 5.3.0 (2026-12-16)
 
 > **For administrators: a site administrator now needs write access to the categories they manage.**
