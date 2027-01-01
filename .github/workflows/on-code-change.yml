@@ -41,7 +41,7 @@ jobs:
         password: ${{ secrets.GH_PACKAGES_TOKEN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: jahia/jahia-modules-action/build@38fe3f6f6a1f10cf69db2997839bf3f709d89f6d # v2
+      - uses: jahia/jahia-modules-action/build@48fba59c7d8d76f23c252c8b7094276128cf0a2b # v2
         with:
           nexus_username: ${{ secrets.NEXUS_USERNAME }}
           nexus_password: ${{ secrets.NEXUS_PASSWORD }}
@@ -54,7 +54,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: jahia/jahia-modules-action/sonar-analysis@38fe3f6f6a1f10cf69db2997839bf3f709d89f6d # v2
+      - uses: jahia/jahia-modules-action/sonar-analysis@48fba59c7d8d76f23c252c8b7094276128cf0a2b # v2
         with:
           primary_release_branch: master
           github_pr_id: ${{github.event.number}}
